@@ -1,0 +1,178 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+@custom-variant dark (&:is(.dark *));
+
+/* ----------------------------------------------------------------
+   Brand design tokens — Muse Nails TTP
+   Tailwind v4: any --color-* declared inside @theme becomes a
+   utility (bg-leather, text-leaf, border-nude, etc.) and is also
+   emitted as a CSS custom property on :root.
+-----------------------------------------------------------------*/
+@theme {
+  /* Primary palette */
+  --color-leather: #4a2a18; /* rich leather brown — primary text & dark sections */
+  --color-leather-soft: #6b4332; /* lighter leather for secondary text on light */
+  --color-leather-tint: #f3ece6; /* very soft leather wash for subtle surfaces */
+
+  --color-leaf: #4a7c59; /* fresh leafy green — accent / buttons / dividers */
+  --color-leaf-dark: #3a6147; /* hover / pressed green */
+  --color-leaf-light: #7ba789; /* soft sage for tints */
+
+  --color-nude: #e8d5c4; /* soft nude beige — alternating sections & cards */
+  --color-nude-light: #f0e2d4; /* lighter nude for hover */
+  --color-nude-dark: #d9c0a8; /* deeper nude for borders */
+
+  --color-cream: #f5ebe0; /* cream — subtle warm surface */
+  --color-base: #fbf7f2; /* warm off-white — base background */
+
+  /* Map brand tokens onto the shadcn semantic slots so existing
+     components (button, input, card, ...) inherit the brand voice. */
+  --color-background: #fbf7f2;
+  --color-foreground: #4a2a18;
+  --color-card: #ffffff;
+  --color-card-foreground: #4a2a18;
+  --color-popover: #ffffff;
+  --color-popover-foreground: #4a2a18;
+  --color-primary: #4a7c59;
+  --color-primary-foreground: #fbf7f2;
+  --color-secondary: #e8d5c4;
+  --color-secondary-foreground: #4a2a18;
+  --color-muted: #f3ece6;
+  --color-muted-foreground: #6b4332;
+  --color-accent: #e8d5c4;
+  --color-accent-foreground: #4a2a18;
+  --color-destructive: #b23a2e;
+  --color-destructive-foreground: #fbf7f2;
+  --color-border: #d9c0a8;
+  --color-input: #e8d5c4;
+  --color-ring: #4a7c59;
+
+  --radius: 0.75rem;
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+
+  --font-serif: var(--font-cormorant), Georgia, "Times New Roman", serif;
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, monospace;
+}
+
+/* Keep shadcn's chart/sidebar tokens intact (unchanged defaults). */
+:root {
+  --chart-1: #4a7c59;
+  --chart-2: #4a2a18;
+  --chart-3: #e8d5c4;
+  --chart-4: #c98a5e;
+  --chart-5: #7ba789;
+  --sidebar: #fbf7f2;
+  --sidebar-foreground: #4a2a18;
+  --sidebar-primary: #4a7c59;
+  --sidebar-primary-foreground: #fbf7f2;
+  --sidebar-accent: #e8d5c4;
+  --sidebar-accent-foreground: #4a2a18;
+  --sidebar-border: #d9c0a8;
+  --sidebar-ring: #4a7c59;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html {
+    scroll-behavior: smooth;
+    /* offset anchored sections so the sticky nav doesn't cover headings */
+    scroll-padding-top: 5.5rem;
+  }
+  body {
+    @apply bg-background text-foreground antialiased;
+    font-feature-settings: "ss01", "cv01";
+  }
+  ::selection {
+    background-color: var(--color-leaf);
+    color: var(--color-base);
+  }
+  /* Custom slim scrollbar for long scrolling regions */
+  .scroll-elegant {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-nude-dark) transparent;
+  }
+  .scroll-elegant::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  .scroll-elegant::-webkit-scrollbar-thumb {
+    background-color: var(--color-nude-dark);
+    border-radius: 9999px;
+  }
+  .scroll-elegant::-webkit-scrollbar-track {
+    background: transparent;
+  }
+}
+
+/* ----------------------------------------------------------------
+   Lightweight keyframe animations (no extra dependency)
+-----------------------------------------------------------------*/
+@keyframes muse-float {
+  0%,
+  100% {
+    transform: translateY(0) rotate(0deg);
+  }
+  50% {
+    transform: translateY(-14px) rotate(1.5deg);
+  }
+}
+@keyframes muse-float-slow {
+  0%,
+  100% {
+    transform: translateY(0) rotate(0deg);
+  }
+  50% {
+    transform: translateY(-22px) rotate(-2deg);
+  }
+}
+@keyframes muse-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes muse-sway {
+  0%,
+  100% {
+    transform: rotate(-3deg);
+  }
+  50% {
+    transform: rotate(3deg);
+  }
+}
+
+.animate-float {
+  animation: muse-float 7s ease-in-out infinite;
+}
+.animate-float-slow {
+  animation: muse-float-slow 11s ease-in-out infinite;
+}
+.animate-sway {
+  animation: muse-sway 9s ease-in-out infinite;
+  transform-origin: top center;
+}
+.animate-fade-up {
+  animation: muse-fade-up 0.9s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}

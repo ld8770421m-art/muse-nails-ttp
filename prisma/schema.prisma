@@ -1,0 +1,120 @@
+// Muse Nails TTP — Prisma schema
+// PostgreSQL on Supabase. Used by Vercel serverless functions.
+
+generator client {
+  provider        = "prisma-client-js"
+  binaryTargets   = ["native", "linux-arm64-openssl-3.0.x", "debian-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+// ---- Services offered by the salon ----
+model Service {
+  id          String   @id @default(cuid())
+  slug        String   @unique // e.g. "gel-manicure"
+  name        String   // e.g. "Gel Manicure"
+  description String
+  priceCents  Int      // AUD price in cents (e.g. 5000 = $50)
+  durationMin Int      // appointment length in minutes
+  active      Boolean  @default(true)
+  displayOrder Int     @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  bookings Booking[]
+}
+
+// ---- Clients (one row per real person) ----
+model Client {
+  id              String   @id @default(cuid())
+  email           String   @unique
+  name            String
+  phone           String?  // optional per user choice
+  birthday        DateTime? // for birthday offers — optional
+  // Marketing consent — Australian Privacy Act compliance
+  marketingConsent Boolean @default(false)
+  marketingConsentAt DateTime?
+  marketingConsentIp String?
+  notes           String?  // staff-only notes (not used in phase 1)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  bookings Booking[]
+}
+
+// ---- Booking statuses ----
+// PENDING   = client requested, awaiting salon confirmation
+// CONFIRMED = salon confirmed the slot
+// CANCELLED = either party cancelled
+// COMPLETED = appointment happened
+// NO_SHOW   = client didn't show
+enum BookingStatus {
+  PENDING
+  CONFIRMED
+  CANCELLED
+  COMPLETED
+  NO_SHOW
+}
+
+// ---- Appointments ----
+model Booking {
+  id          String        @id @default(cuid())
+  clientId    String
+  client      Client        @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  serviceId   String
+  service     Service       @relation(fields: [serviceId], references: [id])
+  startAt     DateTime      // appointment start (Adelaide tz stored as UTC)
+  endAt       DateTime      // appointment end (UTC)
+  status      BookingStatus @default(PENDING)
+  clientMessage String?    // note left by client at booking time
+  staffNotes  String?      // private staff notes (admin only)
+  // Where the booking originated
+  source      String        @default("website") // "website" | "admin" | "walkin"
+  // Confirmation / cancellation token sent in emails
+  confirmToken String?     @unique
+  cancelToken  String?     @unique
+  confirmedAt  DateTime?
+  cancelledAt  DateTime?
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  @@index([startAt])
+  @@index([status])
+  @@index([clientId])
+}
+
+// ---- Salon operating hours (per day of week) ----
+// Used to compute available slots shown on the booking UI.
+model OperatingHours {
+  id          String   @id @default(cuid())
+  dayOfWeek   Int      // 0=Sun, 1=Mon, ... 6=Sat
+  openTime    String   // "09:30" (Adelaide local)
+  closeTime   String   // "18:00"
+  isActive    Boolean  @default(true) // false = closed that day
+  updatedAt   DateTime @updatedAt
+
+  @@unique([dayOfWeek])
+}
+
+// ---- Closed dates (public holidays, owner away) ----
+model Closure {
+  id        String   @id @default(cuid())
+  date      DateTime @unique // the date closed (midnight Adelaide)
+  reason    String?
+  createdAt DateTime @default(now())
+}
+
+// ---- Admin users (the salon owner logs in to /admin) ----
+model AdminUser {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  // Hashed with bcrypt. Set via initial seed script or first-run setup.
+  passwordHash String
+  name      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}

@@ -1,0 +1,151 @@
+/**
+ * Email service for Muse Nails TTP.
+ *
+ * Uses Nodemailer with Gmail SMTP (App Password).
+ * Two emails fire on a new booking:
+ *  1. Salon owner alert → musenailsttp@gmail.com
+ *  2. Client confirmation → the email they entered
+ *
+ * If email credentials aren't configured (e.g. during local dev or preview),
+ * the functions silently no-op and log the would-be content. This keeps the
+ * booking flow working even when SMTP isn't set up — important for the
+ * soft-launch phase.
+ */
+
+import nodemailer from "nodemailer";
+
+const SALON_EMAIL = "musenailsttp@gmail.com";
+const SALON_NAME = "Muse Nails TTP";
+const SALON_PHONE = ""; // intentionally blank — phone not published
+const SALON_ADDRESS = "Shop 22, Tea Tree Plus (TTP), Modbury SA 5092";
+
+function getTransport() {
+  const user = process.env.GMAIL_USER;
+  const pass = process.env.GMAIL_APP_PASSWORD;
+  if (!user || !pass) return null;
+
+  return nodemailer.createTransport({
+    service: "gmail",
+    auth: { user, pass },
+  });
+}
+
+type BookingEmailData = {
+  clientName: string;
+  clientEmail: string;
+  clientPhone?: string;
+  serviceName: string;
+  servicePrice: string;
+  startAt: Date;
+  endAt: Date;
+  adelaideDate: string;
+  adelaideTime: string;
+  clientMessage?: string;
+  confirmUrl?: string;
+  cancelUrl?: string;
+};
+
+function formatAdelaide(date: Date): { date: string; time: string } {
+  const dateStr = new Intl.DateTimeFormat("en-AU", {
+    timeZone: "Australia/Adelaide",
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  }).format(date);
+  const timeStr = new Intl.DateTimeFormat("en-AU", {
+    timeZone: "Australia/Adelaide",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: true,
+  }).format(date);
+  return { date: dateStr, time: timeStr };
+}
+
+/**
+ * Send the salon owner an alert that a new booking came in.
+ */
+export async function sendOwnerAlert(d: BookingEmailData): Promise<void> {
+  const transport = getTransport();
+  if (!transport) {
+    console.log(
+      "[email] GMAIL_USER/GMAIL_APP_PASSWORD not set — skipping owner alert.",
+      { to: SALON_EMAIL, subject: `New booking — ${d.clientName}` }
+    );
+    return;
+  }
+
+  const body = [
+    `New booking received at ${new Date().toISOString()}`,
+    ``,
+    `Client: ${d.clientName}`,
+    `Email: ${d.clientEmail}`,
+    d.clientPhone ? `Phone: ${d.clientPhone}` : `Phone: (not provided)`,
+    ``,
+    `Service: ${d.serviceName} (${d.servicePrice})`,
+    `When: ${d.adelaideDate} at ${d.adelaideTime} (Adelaide)`,
+    d.clientMessage ? `Message: ${d.clientMessage}` : `Message: (none)`,
+    ``,
+    d.confirmUrl ? `Confirm: ${d.confirmUrl}` : ``,
+    d.cancelUrl ? `Cancel:  ${d.cancelUrl}` : ``,
+    ``,
+    `— Muse Nails TTP website`,
+  ].join("\n");
+
+  try {
+    await transport.sendMail({
+      from: `"${SALON_NAME}" <${SALON_EMAIL}>`,
+      to: SALON_EMAIL,
+      subject: `New booking — ${d.clientName} · ${d.adelaideDate} ${d.adelaideTime}`,
+      text: body,
+    });
+    console.log("[email] Owner alert sent.");
+  } catch (err) {
+    console.error("[email] Owner alert failed:", err);
+  }
+}
+
+/**
+ * Send the client a friendly confirmation email.
+ * Bookings start as PENDING — the email makes that clear.
+ */
+export async function sendClientConfirmation(d: BookingEmailData): Promise<void> {
+  const transport = getTransport();
+  if (!transport) {
+    console.log(
+      "[email] GMAIL_USER/GMAIL_APP_PASSWORD not set — skipping client confirmation.",
+      { to: d.clientEmail }
+    );
+    return;
+  }
+
+  const body = [
+    `Hi ${d.clientName},`,
+    ``,
+    `Thanks for booking with Muse Nails TTP — we've received your request.`,
+    ``,
+    `Service: ${d.serviceName} (${d.servicePrice})`,
+    `When:    ${d.adelaideDate} at ${d.adelaideTime} (Adelaide)`,
+    `Where:   ${SALON_ADDRESS}`,
+    ``,
+    `Your booking is currently pending confirmation. We'll reply within 24 hours to confirm your appointment.`,
+    ``,
+    `Need to change or cancel? Just reply to this email or write to ${SALON_EMAIL}.`,
+    ``,
+    `See you soon,`,
+    `The Muse Nails TTP team`,
+  ].join("\n");
+
+  try {
+    await transport.sendMail({
+      from: `"${SALON_NAME}" <${SALON_EMAIL}>`,
+      to: d.clientEmail,
+      subject: `Your booking request — ${d.adelaideDate} at ${d.adelaideTime}`,
+      text: body,
+      replyTo: SALON_EMAIL,
+    });
+    console.log("[email] Client confirmation sent.");
+  } catch (err) {
+    console.error("[email] Client confirmation failed:", err);
+  }
+}
