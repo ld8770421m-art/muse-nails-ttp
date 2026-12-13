@@ -6,12 +6,13 @@ import {
   MiniLeaf,
 } from "@/components/site/icons";
 
-type HourEntry = { day: string; time: string; closed?: boolean };
+type HourEntry = { day: string; time: string; note?: string };
 const HOURS: HourEntry[] = [
-  { day: "Monday", time: "Closed", closed: true },
-  { day: "Tuesday – Friday", time: "9:30 – 6:00" },
-  { day: "Saturday", time: "9:30 – 6:00" },
-  { day: "Sunday", time: "10:00 – 4:00" },
+  { day: "Monday – Wednesday", time: "9:00 am – 5:30 pm" },
+  { day: "Thursday", time: "9:00 am – 9:00 pm", note: "Late night" },
+  { day: "Friday", time: "9:00 am – 5:30 pm" },
+  { day: "Saturday", time: "9:00 am – 5:00 pm" },
+  { day: "Sunday", time: "11:00 am – 5:00 pm" },
 ];
 
 export function About() {
@@ -130,22 +131,21 @@ export function About() {
                       className="flex items-baseline justify-between gap-4 text-sm"
                     >
                       <dt className="text-leather-soft">{h.day}</dt>
-                      <dd
-                        className={
-                          h.closed
-                            ? "text-leather-soft/60"
-                            : "font-medium text-leather"
-                        }
-                      >
+                      <dd className="flex items-baseline gap-2 font-medium text-leather">
                         {h.time}
+                        {h.note && (
+                          <span className="rounded-full border border-leaf/40 bg-leaf/8 px-2 py-0.5 text-[0.6rem] font-medium uppercase tracking-[0.12em] text-leaf-dark">
+                            {h.note}
+                          </span>
+                        )}
                       </dd>
                     </div>
                   ))}
                 </dl>
 
                 <p className="mt-5 text-xs leading-relaxed text-leather-soft/70">
-                  Hours settle into a steady rhythm through the opening weeks.
-                  Send a message to confirm a time before travelling.
+                  Walk-ins welcome when tables are free; bookings always take
+                  priority. Closed public holidays.
                 </p>
               </div>
             </div>

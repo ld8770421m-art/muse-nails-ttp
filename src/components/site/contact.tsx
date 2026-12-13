@@ -85,7 +85,6 @@ const inputClass =
 
 const disabledDays = [
   { before: new Date() },
-  { dayOfWeek: 1 as const }, // Monday — salon closed
   { after: new Date(Date.now() + 60 * 24 * 60 * 60 * 1000) },
 ];
 
@@ -430,7 +429,7 @@ export function Contact() {
                     <StepHeader
                       eyebrow="Step two"
                       title="Pick a date & time"
-                      subtitle="The salon is closed Mondays. Choose any open day within the next 60 days."
+                      subtitle="Choose any day within the next 60 days — we'll show you the available times for that date."
                     />
 
                     <div className="mt-6 flex justify-center rounded-2xl border border-nude-dark/40 bg-nude/20 p-3">

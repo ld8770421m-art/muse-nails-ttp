@@ -79,16 +79,17 @@ const SERVICES = [
   },
 ] as const;
 
-// Tuesday–Saturday 9:30–18:00, Sunday 10:00–16:00, Monday closed.
+// Mon–Wed & Fri 9:00–17:30, Thu 9:00–21:00 (late night),
+// Sat 9:00–17:00, Sun 11:00–17:00.
 // dayOfWeek: 0=Sun, 1=Mon, ... 6=Sat
 const HOURS = [
-  { dayOfWeek: 0, openTime: "10:00", closeTime: "16:00", isActive: true }, // Sun
-  { dayOfWeek: 1, openTime: "00:00", closeTime: "00:00", isActive: false }, // Mon closed
-  { dayOfWeek: 2, openTime: "09:30", closeTime: "18:00", isActive: true }, // Tue
-  { dayOfWeek: 3, openTime: "09:30", closeTime: "18:00", isActive: true }, // Wed
-  { dayOfWeek: 4, openTime: "09:30", closeTime: "18:00", isActive: true }, // Thu
-  { dayOfWeek: 5, openTime: "09:30", closeTime: "18:00", isActive: true }, // Fri
-  { dayOfWeek: 6, openTime: "09:30", closeTime: "18:00", isActive: true }, // Sat
+  { dayOfWeek: 0, openTime: "11:00", closeTime: "17:00", isActive: true }, // Sun
+  { dayOfWeek: 1, openTime: "09:00", closeTime: "17:30", isActive: true }, // Mon
+  { dayOfWeek: 2, openTime: "09:00", closeTime: "17:30", isActive: true }, // Tue
+  { dayOfWeek: 3, openTime: "09:00", closeTime: "17:30", isActive: true }, // Wed
+  { dayOfWeek: 4, openTime: "09:00", closeTime: "21:00", isActive: true }, // Thu (late)
+  { dayOfWeek: 5, openTime: "09:00", closeTime: "17:30", isActive: true }, // Fri
+  { dayOfWeek: 6, openTime: "09:00", closeTime: "17:00", isActive: true }, // Sat
 ] as const;
 
 async function main() {
