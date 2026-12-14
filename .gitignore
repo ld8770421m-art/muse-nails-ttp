@@ -61,4 +61,5 @@ server.log
 /.zcode-site.json
 
 # Local SQLite (legacy)
-/db/*.db
+/db/*.dbtool-results/
+agent-ctx/

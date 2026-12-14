@@ -1,0 +1,935 @@
+     1→     1→"use client";
+     2→     2→
+     3→     3→import { useState, useEffect, useMemo } from "react";
+     4→     4→import { toast } from "sonner";
+     5→     5→import { motion, AnimatePresence } from "framer-motion";
+     6→     6→import {
+     7→     7→  Loader2,
+     8→     8→  Check,
+     9→     9→  ArrowLeft,
+    10→    10→  ArrowRight,
+    11→    11→  CalendarDays,
+    12→    12→  Clock,
+    13→    13→} from "lucide-react";
+    14→    14→import { Calendar } from "@/components/ui/calendar";
+    15→    15→import { Reveal } from "@/components/site/reveal";
+    16→    16→import {
+    17→    17→  MailIcon,
+    18→    18→  PinIcon,
+    19→    19→  MiniLeaf,
+    20→    20→} from "@/components/site/icons";
+    21→    21→import { LeafSprig } from "@/components/site/leaf-motif";
+    22→    22→import { cn } from "@/lib/utils";
+    23→    23→
+    24→    24→type Service = {
+    25→    25→  slug: string;
+    26→    26→  name: string;
+    27→    27→  description: string;
+    28→    28→  priceCents: number;
+    29→    29→  durationMin: number;
+    30→    30→};
+    31→    31→
+    32→    32→type Slot = {
+    33→    33→  startAt: string;
+    34→    34→  endAt: string;
+    35→    35→  label: string;
+    36→    36→  dateKey: string;
+    37→    37→  available: boolean;
+    38→    38→};
+    39→    39→
+    40→    40→type BookingResponse = {
+    41→    41→  ok: boolean;
+    42→    42→  id?: string;
+    43→    43→  status?: string;
+    44→    44→  startAt?: string;
+    45→    45→  serviceName?: string;
+    46→    46→  error?: string;
+    47→    47→};
+    48→    48→
+    49→    49→const audFormatter = new Intl.NumberFormat("en-AU", {
+    50→    50→  style: "currency",
+    51→    51→  currency: "AUD",
+    52→    52→});
+    53→    53→
+    54→    54→function formatAUD(cents: number): string {
+    55→    55→  return audFormatter.format(cents / 100);
+    56→    56→}
+    57→    57→
+    58→    58→function formatTime12(label: string): string {
+    59→    59→  const [h, m] = label.split(":").map(Number);
+    60→    60→  const ampm = h >= 12 ? "PM" : "AM";
+    61→    61→  const hour12 = h % 12 === 0 ? 12 : h % 12;
+    62→    62→  return `${hour12}:${m.toString().padStart(2, "0")} ${ampm}`;
+    63→    63→}
+    64→    64→
+    65→    65→function dateKeyFromDate(d: Date): string {
+    66→    66→  const y = d.getFullYear();
+    67→    67→  const m = (d.getMonth() + 1).toString().padStart(2, "0");
+    68→    68→  const day = d.getDate().toString().padStart(2, "0");
+    69→    69→  return `${y}-${m}-${day}`;
+    70→    70→}
+    71→    71→
+    72→    72→function formatLongDate(d: Date): string {
+    73→    73→  return new Intl.DateTimeFormat("en-AU", {
+    74→    74→    weekday: "long",
+    75→    75→    day: "numeric",
+    76→    76→    month: "long",
+    77→    77→    year: "numeric",
+    78→    78→  }).format(d);
+    79→    79→}
+    80→    80→
+    81→    81→type Step = 1 | 2 | 3 | "done";
+    82→    82→
+    83→    83→const inputClass =
+    84→    84→  "w-full rounded-xl border border-leather/25 bg-nude/40 px-4 py-3 text-sm text-leather placeholder:text-leather-soft/50 transition-colors duration-200 focus:border-leaf focus:outline-none focus:ring-2 focus:ring-leaf/25";
+    85→    85→
+    86→    86→const disabledDays = [
+    87→    87→  { before: new Date() },
+    88→    88→  { after: new Date(Date.now() + 60 * 24 * 60 * 60 * 1000) },
+    89→    89→];
+    90→    90→
+    91→    91→export function Contact() {
+    92→    92→  const [step, setStep] = useState<Step>(1);
+    93→    93→
+    94→    94→  // Step 1 — service
+    95→    95→  const [services, setServices] = useState<Service[]>([]);
+    96→    96→  const [servicesLoading, setServicesLoading] = useState(true);
+    97→    97→  const [selectedServiceSlug, setSelectedServiceSlug] = useState<string | null>(
+    98→    98→    null
+    99→    99→  );
+   100→   100→
+   101→   101→  // Step 2 — date & time
+   102→   102→  const [selectedDate, setSelectedDate] = useState<Date | undefined>(undefined);
+   103→   103→  const [slots, setSlots] = useState<Slot[] | null>(null);
+   104→   104→  const [slotsLoading, setSlotsLoading] = useState(false);
+   105→   105→  const [selectedSlotStart, setSelectedSlotStart] = useState<string | null>(
+   106→   106→    null
+   107→   107→  );
+   108→   108→
+   109→   109→  // Step 3 — details
+   110→   110→  const [details, setDetails] = useState({
+   111→   111→    name: "",
+   112→   112→    email: "",
+   113→   113→    phone: "",
+   114→   114→    message: "",
+   115→   115→    marketingConsent: false,
+   116→   116→  });
+   117→   117→  const [errors, setErrors] = useState<Record<string, string>>({});
+   118→   118→  const [submitting, setSubmitting] = useState(false);
+   119→   119→
+   120→   120→  // Confirmation
+   121→   121→  const [confirmation, setConfirmation] = useState<{
+   122→   122→    serviceName: string;
+   123→   123→    date: Date;
+   124→   124→    timeLabel: string;
+   125→   125→  } | null>(null);
+   126→   126→
+   127→   127→  // Fetch services on mount
+   128→   128→  useEffect(() => {
+   129→   129→    let cancelled = false;
+   130→   130→    setServicesLoading(true);
+   131→   131→    fetch("/api/services")
+   132→   132→      .then((r) => r.json())
+   133→   133→      .then((data) => {
+   134→   134→        if (cancelled) return;
+   135→   135→        if (data.ok && Array.isArray(data.services)) {
+   136→   136→          setServices(data.services);
+   137→   137→        } else {
+   138→   138→          toast.error("Couldn’t load services.", {
+   139→   139→            description: "Please refresh the page in a moment.",
+   140→   140→          });
+   141→   141→        }
+   142→   142→      })
+   143→   143→      .catch(() => {
+   144→   144→        if (cancelled) return;
+   145→   145→        toast.error("Couldn’t load services.", {
+   146→   146→          description: "Please refresh the page in a moment.",
+   147→   147→        });
+   148→   148→      })
+   149→   149→      .finally(() => {
+   150→   150→        if (!cancelled) setServicesLoading(false);
+   151→   151→      });
+   152→   152→    return () => {
+   153→   153→      cancelled = true;
+   154→   154→    };
+   155→   155→  }, []);
+   156→   156→
+   157→   157→  // Fetch slots when date or service changes
+   158→   158→  useEffect(() => {
+   159→   159→    if (!selectedServiceSlug || !selectedDate) {
+   160→   160→      setSlots(null);
+   161→   161→      setSelectedSlotStart(null);
+   162→   162→      return;
+   163→   163→    }
+   164→   164→    let cancelled = false;
+   165→   165→    const dateKey = dateKeyFromDate(selectedDate);
+   166→   166→    setSlotsLoading(true);
+   167→   167→    setSlots(null);
+   168→   168→    setSelectedSlotStart(null);
+   169→   169→    fetch(
+   170→   170→      `/api/slots?service=${encodeURIComponent(
+   171→   171→        selectedServiceSlug
+   172→   172→      )}&date=${dateKey}`
+   173→   173→    )
+   174→   174→      .then((r) => r.json())
+   175→   175→      .then((data) => {
+   176→   176→        if (cancelled) return;
+   177→   177→        if (data.ok && Array.isArray(data.slots)) {
+   178→   178→          setSlots(data.slots);
+   179→   179→        } else {
+   180→   180→          setSlots([]);
+   181→   181→        }
+   182→   182→      })
+   183→   183→      .catch(() => {
+   184→   184→        if (cancelled) return;
+   185→   185→        setSlots([]);
+   186→   186→      })
+   187→   187→      .finally(() => {
+   188→   188→        if (!cancelled) setSlotsLoading(false);
+   189→   189→      });
+   190→   190→    return () => {
+   191→   191→      cancelled = true;
+   192→   192→    };
+   193→   193→  }, [selectedServiceSlug, selectedDate]);
+   194→   194→
+   195→   195→  const selectedService = useMemo(
+   196→   196→    () => services.find((s) => s.slug === selectedServiceSlug) ?? null,
+   197→   197→    [services, selectedServiceSlug]
+   198→   198→  );
+   199→   199→
+   200→   200→  const selectedSlot = useMemo(
+   201→   201→    () => slots?.find((s) => s.startAt === selectedSlotStart) ?? null,
+   202→   202→    [slots, selectedSlotStart]
+   203→   203→  );
+   204→   204→
+   205→   205→  function reset() {
+   206→   206→    setStep(1);
+   207→   207→    setSelectedServiceSlug(null);
+   208→   208→    setSelectedDate(undefined);
+   209→   209→    setSlots(null);
+   210→   210→    setSelectedSlotStart(null);
+   211→   211→    setDetails({
+   212→   212→      name: "",
+   213→   213→      email: "",
+   214→   214→      phone: "",
+   215→   215→      message: "",
+   216→   216→      marketingConsent: false,
+   217→   217→    });
+   218→   218→    setErrors({});
+   219→   219→    setConfirmation(null);
+   220→   220→  }
+   221→   221→
+   222→   222→  function validateDetails(): boolean {
+   223→   223→    const next: Record<string, string> = {};
+   224→   224→    if (!details.name.trim()) next.name = "Please tell us your name.";
+   225→   225→    if (!details.email.trim())
+   226→   226→      next.email = "An email lets us confirm your booking.";
+   227→   227→    else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(details.email))
+   228→   228→      next.email = "That email doesn’t look quite right.";
+   229→   229→    setErrors(next);
+   230→   230→    return Object.keys(next).length === 0;
+   231→   231→  }
+   232→   232→
+   233→   233→  async function submitBooking(e: React.FormEvent) {
+   234→   234→    e.preventDefault();
+   235→   235→    if (!selectedService || !selectedSlot || !selectedDate) {
+   236→   236→      toast.error("Please pick a service and a time first.");
+   237→   237→      return;
+   238→   238→    }
+   239→   239→    if (!validateDetails()) {
+   240→   240→      toast.error("Please check the highlighted fields.");
+   241→   241→      return;
+   242→   242→    }
+   243→   243→    setSubmitting(true);
+   244→   244→    try {
+   245→   245→      const res = await fetch("/api/booking", {
+   246→   246→        method: "POST",
+   247→   247→        headers: { "Content-Type": "application/json" },
+   248→   248→        body: JSON.stringify({
+   249→   249→          serviceSlug: selectedService.slug,
+   250→   250→          startAt: selectedSlot.startAt,
+   251→   251→          name: details.name,
+   252→   252→          email: details.email,
+   253→   253→          phone: details.phone || undefined,
+   254→   254→          message: details.message || undefined,
+   255→   255→          marketingConsent: details.marketingConsent,
+   256→   256→        }),
+   257→   257→      });
+   258→   258→      const data: BookingResponse = await res.json();
+   259→   259→      if (!res.ok || !data.ok) {
+   260→   260→        throw new Error(data.error || `Request failed (${res.status})`);
+   261→   261→      }
+   262→   262→      setConfirmation({
+   263→   263→        serviceName: selectedService.name,
+   264→   264→        date: selectedDate,
+   265→   265→        timeLabel: selectedSlot.label,
+   266→   266→      });
+   267→   267→      setStep("done");
+   268→   268→    } catch (err) {
+   269→   269→      toast.error("Couldn’t send your booking request.", {
+   270→   270→        description:
+   271→   271→          err instanceof Error
+   272→   272→            ? `${err.message}. Please email us directly instead.`
+   273→   273→            : "Please email us directly instead.",
+   274→   274→      });
+   275→   275→    } finally {
+   276→   276→      setSubmitting(false);
+   277→   277→    }
+   278→   278→  }
+   279→   279→
+   280→   280→  return (
+   281→   281→    <section
+   282→   282→      id="contact"
+   283→   283→      className="relative overflow-hidden bg-cream py-24 sm:py-32"
+   284→   284→      aria-labelledby="contact-heading"
+   285→   285→    >
+   286→   286→      <LeafSprig
+   287→   287→        aria-hidden
+   288→   288→        className="animate-float-slow pointer-events-none absolute -left-8 top-20 hidden h-56 w-auto text-leaf/12 lg:block"
+   289→   289→      />
+   290→   290→
+   291→   291→      <div className="mx-auto max-w-6xl px-5 sm:px-8">
+   292→   292→        <header className="mx-auto max-w-2xl text-center">
+   293→   293→          <Reveal>
+   294→   294→            <span className="inline-flex items-center gap-2 text-[0.7rem] font-semibold uppercase tracking-[0.32em] text-leaf">
+   295→   295→              <MiniLeaf className="h-3 w-3" />
+   296→   296→              Book a visit
+   297→   297→            </span>
+   298→   298→          </Reveal>
+   299→   299→          <Reveal delay={0.05}>
+   300→   300→            <h2
+   301→   301→              id="contact-heading"
+   302→   302→              className="mt-6 font-serif text-4xl font-medium leading-tight text-leather sm:text-5xl"
+   303→   303→            >
+   304→   304→              Book your muse moment
+   305→   305→            </h2>
+   306→   306→          </Reveal>
+   307→   307→          <Reveal delay={0.1}>
+   308→   308→            <p className="mt-5 text-base leading-relaxed text-leather-soft">
+   309→   309→              Choose a service, pick a time that suits, and tell us a little
+   310→   310→              about you. We’ll confirm by email within 24 hours.
+   311→   311→            </p>
+   312→   312→          </Reveal>
+   313→   313→        </header>
+   314→   314→
+   315→   315→        <div className="mt-14 grid gap-8 lg:grid-cols-[1.4fr_1fr] lg:gap-12">
+   316→   316→          {/* Booking widget */}
+   317→   317→          <Reveal>
+   318→   318→            <div className="rounded-3xl border border-nude-dark/50 bg-base p-7 shadow-[0_24px_60px_-30px_rgba(74,42,24,0.35)] sm:p-9">
+   319→   319→              <StepIndicator current={step} />
+   320→   320→
+   321→   321→              <AnimatePresence mode="wait">
+   322→   322→                {step === 1 && (
+   323→   323→                  <motion.div
+   324→   324→                    key="step-1"
+   325→   325→                    initial={{ opacity: 0, x: 16 }}
+   326→   326→                    animate={{ opacity: 1, x: 0 }}
+   327→   327→                    exit={{ opacity: 0, x: -16 }}
+   328→   328→                    transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
+   329→   329→                  >
+   330→   330→                    <StepHeader
+   331→   331→                      eyebrow="Step one"
+   332→   332→                      title="Choose a service"
+   333→   333→                      subtitle="Pick the treatment you’re after — we’ll confirm pricing and any detail at your visit."
+   334→   334→                    />
+   335→   335→
+   336→   336→                    {servicesLoading ? (
+   337→   337→                      <div className="flex items-center justify-center py-16 text-leather-soft">
+   338→   338→                        <Loader2 className="mr-2 h-5 w-5 animate-spin text-leaf" />
+   339→   339→                        Loading services…
+   340→   340→                      </div>
+   341→   341→                    ) : services.length === 0 ? (
+   342→   342→                      <p className="rounded-xl border border-nude-dark/40 bg-nude/30 px-5 py-8 text-center text-sm text-leather-soft">
+   343→   343→                        We couldn’t load the service list. Please email
+   344→   344→                        musenailsttp@gmail.com and we’ll book you in directly.
+   345→   345→                      </p>
+   346→   346→                    ) : (
+   347→   347→                      <ul className="mt-6 grid gap-3 sm:grid-cols-2">
+   348→   348→                        {services.map((s) => {
+   349→   349→                          const selected = s.slug === selectedServiceSlug;
+   350→   350→                          return (
+   351→   351→                            <li key={s.slug}>
+   352→   352→                              <button
+   353→   353→                                type="button"
+   354→   354→                                onClick={() =>
+   355→   355→                                  setSelectedServiceSlug(
+   356→   356→                                    selected ? null : s.slug
+   357→   357→                                  )
+   358→   358→                                }
+   359→   359→                                aria-pressed={selected}
+   360→   360→                                className={cn(
+   361→   361→                                  "group relative flex h-full w-full flex-col overflow-hidden rounded-2xl border bg-nude/30 p-5 text-left transition-all duration-300 hover:-translate-y-1 hover:shadow-[0_18px_36px_-22px_rgba(74,42,24,0.45)]",
+   362→   362→                                  selected
+   363→   363→                                    ? "border-leaf ring-2 ring-leaf/30"
+   364→   364→                                    : "border-nude-dark/40 hover:border-leaf/40"
+   365→   365→                                )}
+   366→   366→                              >
+   367→   367→                                <span
+   368→   368→                                  aria-hidden
+   369→   369→                                  className={cn(
+   370→   370→                                    "absolute inset-x-0 top-0 h-1 bg-leaf transition-all duration-300",
+   371→   371→                                    selected ? "h-1.5" : "group-hover:h-1.5"
+   372→   372→                                  )}
+   373→   373→                                />
+   374→   374→                                {selected && (
+   375→   375→                                  <span
+   376→   376→                                    aria-hidden
+   377→   377→                                    className="absolute right-3 top-3 flex h-6 w-6 items-center justify-center rounded-full bg-leaf text-base shadow-sm"
+   378→   378→                                  >
+   379→   379→                                    <Check
+   380→   380→                                      className="h-3.5 w-3.5"
+   381→   381→                                      strokeWidth={3}
+   382→   382→                                    />
+   383→   383→                                  </span>
+   384→   384→                                )}
+   385→   385→                                <h3 className="font-serif text-lg font-semibold text-leather">
+   386→   386→                                  {s.name}
+   387→   387→                                </h3>
+   388→   388→                                <p className="mt-2 flex-1 text-xs leading-relaxed text-leather-soft">
+   389→   389→                                  {s.description}
+   390→   390→                                </p>
+   391→   391→                                <div className="mt-4 flex items-center justify-between border-t border-nude-dark/40 pt-3">
+   392→   392→                                  <span className="flex items-center gap-1 text-[0.7rem] uppercase tracking-[0.18em] text-leather-soft/80">
+   393→   393→                                    <Clock className="h-3 w-3" />
+   394→   394→                                    {s.durationMin} min
+   395→   395→                                  </span>
+   396→   396→                                  <span className="font-serif text-lg font-semibold text-leaf-dark">
+   397→   397→                                    {formatAUD(s.priceCents)}
+   398→   398→                                  </span>
+   399→   399→                                </div>
+   400→   400→                              </button>
+   401→   401→                            </li>
+   402→   402→                          );
+   403→   403→                        })}
+   404→   404→                      </ul>
+   405→   405→                    )}
+   406→   406→
+   407→   407→                    <div className="mt-7 flex justify-end">
+   408→   408→                      <button
+   409→   409→                        type="button"
+   410→   410→                        onClick={() => setStep(2)}
+   411→   411→                        disabled={!selectedServiceSlug}
+   412→   412→                        className="inline-flex items-center gap-2 rounded-full bg-leaf px-7 py-3 text-sm font-medium text-base shadow-sm transition-all duration-300 hover:bg-leaf-dark hover:shadow-md disabled:cursor-not-allowed disabled:opacity-60"
+   413→   413→                      >
+   414→   414→                        Continue
+   415→   415→                        <ArrowRight className="h-4 w-4" />
+   416→   416→                      </button>
+   417→   417→                    </div>
+   418→   418→                  </motion.div>
+   419→   419→                )}
+   420→   420→
+   421→   421→                {step === 2 && (
+   422→   422→                  <motion.div
+   423→   423→                    key="step-2"
+   424→   424→                    initial={{ opacity: 0, x: 16 }}
+   425→   425→                    animate={{ opacity: 1, x: 0 }}
+   426→   426→                    exit={{ opacity: 0, x: -16 }}
+   427→   427→                    transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
+   428→   428→                  >
+   429→   429→                    <StepHeader
+   430→   430→                      eyebrow="Step two"
+   431→   431→                      title="Pick a date & time"
+   432→   432→                      subtitle="Choose any day within the next 60 days — we'll show you the available times for that date."
+   433→   433→                    />
+   434→   434→
+   435→   435→                    <div className="mt-6 flex justify-center rounded-2xl border border-nude-dark/40 bg-nude/20 p-3">
+   436→   436→                      <Calendar
+   437→   437→                        mode="single"
+   438→   438→                        selected={selectedDate}
+   439→   439→                        onSelect={(d) => setSelectedDate(d)}
+   440→   440→                        disabled={disabledDays}
+   441→   441→                        classNames={{
+   442→   442→                          today:
+   443→   443→                            "bg-nude/60 text-leather font-medium rounded-md data-[selected=true]:rounded-none",
+   444→   444→                          month_caption:
+   445→   445→                            "font-serif text-base font-semibold text-leather",
+   446→   446→                        }}
+   447→   447→                      />
+   448→   448→                    </div>
+   449→   449→
+   450→   450→                    {/* Slots */}
+   451→   451→                    <div className="mt-6">
+   452→   452→                      {!selectedDate ? (
+   453→   453→                        <p className="rounded-xl border border-dashed border-nude-dark/40 bg-nude/10 px-4 py-6 text-center text-sm text-leather-soft">
+   454→   454→                          Select a date above to see available times.
+   455→   455→                        </p>
+   456→   456→                      ) : slotsLoading ? (
+   457→   457→                        <div className="flex items-center justify-center gap-2 rounded-xl border border-nude-dark/30 bg-nude/10 px-4 py-6 text-sm text-leather-soft">
+   458→   458→                          <Loader2 className="h-4 w-4 animate-spin text-leaf" />
+   459→   459→                          Checking the daybook…
+   460→   460→                        </div>
+   461→   461→                      ) : slots && slots.length > 0 ? (
+   462→   462→                        <>
+   463→   463→                          <div className="mb-3 flex items-center gap-2 text-xs uppercase tracking-[0.18em] text-leather-soft/80">
+   464→   464→                            <CalendarDays className="h-3.5 w-3.5" />
+   465→   465→                            {formatLongDate(selectedDate)}
+   466→   466→                          </div>
+   467→   467→                          <ul className="grid grid-cols-3 gap-2 sm:grid-cols-4">
+   468→   468→                            {slots.map((slot) => {
+   469→   469→                              const selected =
+   470→   470→                                slot.startAt === selectedSlotStart;
+   471→   471→                              return (
+   472→   472→                                <li key={slot.startAt}>
+   473→   473→                                  <button
+   474→   474→                                    type="button"
+   475→   475→                                    disabled={!slot.available}
+   476→   476→                                    onClick={() =>
+   477→   477→                                      setSelectedSlotStart(
+   478→   478→                                        selected ? null : slot.startAt
+   479→   479→                                      )
+   480→   480→                                    }
+   481→   481→                                    aria-pressed={selected}
+   482→   482→                                    className={cn(
+   483→   483→                                      "h-10 w-full rounded-lg border text-sm font-medium transition-all duration-200",
+   484→   484→                                      !slot.available &&
+   485→   485→                                        "cursor-not-allowed border-nude-dark/30 bg-nude/20 text-leather-soft/40 line-through",
+   486→   486→                                      slot.available &&
+   487→   487→                                        !selected &&
+   488→   488→                                        "border-leaf/40 bg-base text-leaf-dark hover:border-leaf hover:bg-leaf/10",
+   489→   489→                                      slot.available &&
+   490→   490→                                        selected &&
+   491→   491→                                        "border-leaf bg-leaf text-base shadow-sm"
+   492→   492→                                    )}
+   493→   493→                                  >
+   494→   494→                                    {formatTime12(slot.label)}
+   495→   495→                                  </button>
+   496→   496→                                </li>
+   497→   497→                              );
+   498→   498→                            })}
+   499→   499→                          </ul>
+   500→   500→                        </>
+   501→   501→                      ) : (
+   502→   502→                        <p className="rounded-xl border border-dashed border-nude-dark/40 bg-nude/10 px-4 py-6 text-center text-sm text-leather-soft">
+   503→   503→                          No times available on this day. Please try another
+   504→   504→                          date.
+   505→   505→                        </p>
+   506→   506→                      )}
+   507→   507→                    </div>
+   508→   508→
+   509→   509→                    <div className="mt-7 flex flex-col gap-3 sm:flex-row sm:justify-between">
+   510→   510→                      <button
+   511→   511→                        type="button"
+   512→   512→                        onClick={() => setStep(1)}
+   513→   513→                        className="inline-flex items-center justify-center gap-2 rounded-full border border-nude-dark/50 bg-base px-6 py-3 text-sm font-medium text-leather-soft transition-all duration-300 hover:border-leaf/40 hover:text-leather"
+   514→   514→                      >
+   515→   515→                        <ArrowLeft className="h-4 w-4" />
+   516→   516→                        Back
+   517→   517→                      </button>
+   518→   518→                      <button
+   519→   519→                        type="button"
+   520→   520→                        onClick={() => setStep(3)}
+   521→   521→                        disabled={!selectedSlot}
+   522→   522→                        className="inline-flex items-center justify-center gap-2 rounded-full bg-leaf px-7 py-3 text-sm font-medium text-base shadow-sm transition-all duration-300 hover:bg-leaf-dark hover:shadow-md disabled:cursor-not-allowed disabled:opacity-60"
+   523→   523→                      >
+   524→   524→                        Continue
+   525→   525→                        <ArrowRight className="h-4 w-4" />
+   526→   526→                      </button>
+   527→   527→                    </div>
+   528→   528→                  </motion.div>
+   529→   529→                )}
+   530→   530→
+   531→   531→                {step === 3 && (
+   532→   532→                  <motion.div
+   533→   533→                    key="step-3"
+   534→   534→                    initial={{ opacity: 0, x: 16 }}
+   535→   535→                    animate={{ opacity: 1, x: 0 }}
+   536→   536→                    exit={{ opacity: 0, x: -16 }}
+   537→   537→                    transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
+   538→   538→                  >
+   539→   539→                    <StepHeader
+   540→   540→                      eyebrow="Step three"
+   541→   541→                      title="Your details"
+   542→   542→                      subtitle="A couple of things so we can confirm your appointment."
+   543→   543→                    />
+   544→   544→
+   545→   545→                    {/* Selection summary */}
+   546→   546→                    {selectedService && selectedSlot && selectedDate && (
+   547→   547→                      <div className="mt-5 rounded-xl border border-leaf/30 bg-leaf/8 px-4 py-3 text-sm text-leather">
+   548→   548→                        <p className="font-medium text-leather">
+   549→   549→                          {selectedService.name}
+   550→   550→                        </p>
+   551→   551→                        <p className="mt-0.5 text-xs text-leather-soft">
+   552→   552→                          {formatLongDate(selectedDate)} at{" "}
+   553→   553→                          {formatTime12(selectedSlot.label)} ·{" "}
+   554→   554→                          {formatAUD(selectedService.priceCents)}
+   555→   555→                        </p>
+   556→   556→                      </div>
+   557→   557→                    )}
+   558→   558→
+   559→   559→                    <form onSubmit={submitBooking} noValidate className="mt-6">
+   560→   560→                      <div className="grid gap-5 sm:grid-cols-2">
+   561→   561→                        <Field
+   562→   562→                          label="Your name"
+   563→   563→                          required
+   564→   564→                          error={errors.name}
+   565→   565→                          htmlFor="booking-name"
+   566→   566→                        >
+   567→   567→                          <input
+   568→   568→                            id="booking-name"
+   569→   569→                            type="text"
+   570→   570→                            autoComplete="name"
+   571→   571→                            value={details.name}
+   572→   572→                            onChange={(e) =>
+   573→   573→                              setDetails((d) => ({ ...d, name: e.target.value }))
+   574→   574→                            }
+   575→   575→                            className={inputClass}
+   576→   576→                            placeholder="Jane Doe"
+   577→   577→                          />
+   578→   578→                        </Field>
+   579→   579→
+   580→   580→                        <Field
+   581→   581→                          label="Email"
+   582→   582→                          required
+   583→   583→                          error={errors.email}
+   584→   584→                          htmlFor="booking-email"
+   585→   585→                        >
+   586→   586→                          <input
+   587→   587→                            id="booking-email"
+   588→   588→                            type="email"
+   589→   589→                            autoComplete="email"
+   590→   590→                            value={details.email}
+   591→   591→                            onChange={(e) =>
+   592→   592→                              setDetails((d) => ({
+   593→   593→                                ...d,
+   594→   594→                                email: e.target.value,
+   595→   595→                              }))
+   596→   596→                            }
+   597→   597→                            className={inputClass}
+   598→   598→                            placeholder="you@email.com"
+   599→   599→                          />
+   600→   600→                        </Field>
+   601→   601→
+   602→   602→                        <Field
+   603→   603→                          label="Phone"
+   604→   604→                          hint="optional"
+   605→   605→                          htmlFor="booking-phone"
+   606→   606→                        >
+   607→   607→                          <input
+   608→   608→                            id="booking-phone"
+   609→   609→                            type="tel"
+   610→   610→                            autoComplete="tel"
+   611→   611→                            value={details.phone}
+   612→   612→                            onChange={(e) =>
+   613→   613→                              setDetails((d) => ({
+   614→   614→                                ...d,
+   615→   615→                                phone: e.target.value,
+   616→   616→                              }))
+   617→   617→                            }
+   618→   618→                            className={inputClass}
+   619→   619→                            placeholder="04xx xxx xxx"
+   620→   620→                          />
+   621→   621→                        </Field>
+   622→   622→
+   623→   623→                        <Field
+   624→   624→                          label="Message"
+   625→   625→                          hint="optional"
+   626→   626→                          htmlFor="booking-message"
+   627→   627→                          className="sm:col-span-2"
+   628→   628→                        >
+   629→   629→                          <textarea
+   630→   630→                            id="booking-message"
+   631→   631→                            rows={4}
+   632→   632→                            value={details.message}
+   633→   633→                            onChange={(e) =>
+   634→   634→                              setDetails((d) => ({
+   635→   635→                                ...d,
+   636→   636→                                message: e.target.value,
+   637→   637→                              }))
+   638→   638→                            }
+   639→   639→                            className={`${inputClass} resize-none`}
+   640→   640→                            placeholder="Inspiration, length, occasion, anything we should know."
+   641→   641→                          />
+   642→   642→                        </Field>
+   643→   643→                      </div>
+   644→   644→
+   645→   645→                      <label
+   646→   646→                        htmlFor="marketing-consent"
+   647→   647→                        className="mt-5 flex cursor-pointer items-start gap-3 rounded-xl border border-nude-dark/40 bg-nude/20 px-4 py-3"
+   648→   648→                      >
+   649→   649→                        <input
+   650→   650→                          id="marketing-consent"
+   651→   651→                          type="checkbox"
+   652→   652→                          checked={details.marketingConsent}
+   653→   653→                          onChange={(e) =>
+   654→   654→                            setDetails((d) => ({
+   655→   655→                              ...d,
+   656→   656→                              marketingConsent: e.target.checked,
+   657→   657→                            }))
+   658→   658→                          }
+   659→   659→                          className="mt-0.5 h-4 w-4 rounded border-leather/30 text-leaf focus:ring-leaf/40"
+   660→   660→                        />
+   661→   661→                        <span className="text-xs leading-relaxed text-leather-soft">
+   662→   662→                          Yes, send me occasional emails about offers and new
+   663→   663→                          services. I can unsubscribe at any time.
+   664→   664→                        </span>
+   665→   665→                      </label>
+   666→   666→
+   667→   667→                      <p className="mt-4 text-xs leading-relaxed text-leather-soft/70">
+   668→   668→                        By requesting an appointment you agree we may reply by
+   669→   669→                        email or phone about your booking. We never share your
+   670→   670→                        details, in line with the Australian Privacy Act.
+   671→   671→                      </p>
+   672→   672→
+   673→   673→                      <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:justify-between">
+   674→   674→                        <button
+   675→   675→                          type="button"
+   676→   676→                          onClick={() => setStep(2)}
+   677→   677→                          className="inline-flex items-center justify-center gap-2 rounded-full border border-nude-dark/50 bg-base px-6 py-3 text-sm font-medium text-leather-soft transition-all duration-300 hover:border-leaf/40 hover:text-leather"
+   678→   678→                        >
+   679→   679→                          <ArrowLeft className="h-4 w-4" />
+   680→   680→                          Back
+   681→   681→                        </button>
+   682→   682→                        <button
+   683→   683→                          type="submit"
+   684→   684→                          disabled={submitting}
+   685→   685→                          className="inline-flex items-center justify-center gap-2 rounded-full bg-leaf px-7 py-3 text-sm font-medium text-base shadow-sm transition-all duration-300 hover:bg-leaf-dark hover:shadow-md disabled:cursor-not-allowed disabled:opacity-70"
+   686→   686→                        >
+   687→   687→                          {submitting ? (
+   688→   688→                            <>
+   689→   689→                              <Loader2 className="h-4 w-4 animate-spin" />
+   690→   690→                              Sending
+   691→   691→                            </>
+   692→   692→                          ) : (
+   693→   693→                            "Request booking"
+   694→   694→                          )}
+   695→   695→                        </button>
+   696→   696→                      </div>
+   697→   697→                    </form>
+   698→   698→                  </motion.div>
+   699→   699→                )}
+   700→   700→
+   701→   701→                {step === "done" && confirmation && (
+   702→   702→                  <motion.div
+   703→   703→                    key="done"
+   704→   704→                    initial={{ opacity: 0, scale: 0.97 }}
+   705→   705→                    animate={{ opacity: 1, scale: 1 }}
+   706→   706→                    exit={{ opacity: 0, scale: 0.97 }}
+   707→   707→                    transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
+   708→   708→                    className="py-6 text-center"
+   709→   709→                  >
+   710→   710→                    <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-leaf text-base shadow-[0_18px_40px_-18px_rgba(74,124,89,0.6)]">
+   711→   711→                      <Check className="h-8 w-8" strokeWidth={3} />
+   712→   712→                    </div>
+   713→   713→                    <h3 className="mt-6 font-serif text-3xl font-medium text-leather">
+   714→   714→                      Your request is in
+   715→   715→                    </h3>
+   716→   716→                    <p className="mx-auto mt-3 max-w-md text-sm leading-relaxed text-leather-soft">
+   717→   717→                      Thank you. We’ll email you within 24 hours to confirm your
+   718→   718→                      appointment.
+   719→   719→                    </p>
+   720→   720→
+   721→   721→                    <div className="mx-auto mt-6 max-w-md rounded-2xl border border-nude-dark/50 bg-nude/30 p-5 text-left">
+   722→   722→                      <p className="text-[0.65rem] font-semibold uppercase tracking-[0.2em] text-leaf">
+   723→   723→                        Summary
+   724→   724→                      </p>
+   725→   725→                      <dl className="mt-3 space-y-2 text-sm">
+   726→   726→                        <div className="flex items-baseline justify-between gap-3">
+   727→   727→                          <dt className="text-leather-soft">Service</dt>
+   728→   728→                          <dd className="font-medium text-leather">
+   729→   729→                            {confirmation.serviceName}
+   730→   730→                          </dd>
+   731→   731→                        </div>
+   732→   732→                        <div className="flex items-baseline justify-between gap-3">
+   733→   733→                          <dt className="text-leather-soft">Date</dt>
+   734→   734→                          <dd className="font-medium text-leather">
+   735→   735→                            {formatLongDate(confirmation.date)}
+   736→   736→                          </dd>
+   737→   737→                        </div>
+   738→   738→                        <div className="flex items-baseline justify-between gap-3">
+   739→   739→                          <dt className="text-leather-soft">Time</dt>
+   740→   740→                          <dd className="font-medium text-leather">
+   741→   741→                            {formatTime12(confirmation.timeLabel)}
+   742→   742→                          </dd>
+   743→   743→                        </div>
+   744→   744→                      </dl>
+   745→   745→                    </div>
+   746→   746→
+   747→   747→                    <button
+   748→   748→                      type="button"
+   749→   749→                      onClick={reset}
+   750→   750→                      className="mt-7 inline-flex items-center justify-center gap-2 rounded-full border border-leaf/40 bg-base px-7 py-3 text-sm font-medium text-leaf-dark transition-all duration-300 hover:bg-leaf/10"
+   751→   751→                    >
+   752→   752→                      Book another
+   753→   753→                    </button>
+   754→   754→                  </motion.div>
+   755→   755→                )}
+   756→   756→              </AnimatePresence>
+   757→   757→            </div>
+   758→   758→          </Reveal>
+   759→   759→
+   760→   760→          {/* Contact details */}
+   761→   761→          <Reveal delay={0.1}>
+   762→   762→            <aside className="flex h-full flex-col gap-5">
+   763→   763→              <div className="rounded-3xl border border-nude-dark/50 bg-nude/40 p-7 sm:p-8">
+   764→   764→                <h3 className="font-serif text-2xl font-semibold text-leather">
+   765→   765→                  Reach the studio
+   766→   766→                </h3>
+   767→   767→                <p className="mt-2 text-sm leading-relaxed text-leather-soft">
+   768→   768→                  Prefer to talk directly? Send an email or drop by during
+   769→   769→                  opening hours.
+   770→   770→                </p>
+   771→   771→
+   772→   772→                <a
+   773→   773→                  href="mailto:musenailsttp@gmail.com"
+   774→   774→                  className="group mt-6 flex items-start gap-4 rounded-2xl border border-nude-dark/40 bg-base/60 p-4 transition-colors hover:border-leaf/40 hover:bg-base"
+   775→   775→                >
+   776→   776→                  <span className="flex h-10 w-10 flex-none items-center justify-center rounded-full bg-leaf/12 text-leaf">
+   777→   777→                    <MailIcon className="h-5 w-5" />
+   778→   778→                  </span>
+   779→   779→                  <span className="min-w-0">
+   780→   780→                    <span className="block text-[0.65rem] uppercase tracking-[0.2em] text-leather-soft/70">
+   781→   781→                      Email
+   782→   782→                    </span>
+   783→   783→                    <span className="block truncate font-medium text-leather group-hover:text-leaf-dark">
+   784→   784→                      musenailsttp@gmail.com
+   785→   785→                    </span>
+   786→   786→                  </span>
+   787→   787→                </a>
+   788→   788→
+   789→   789→                <div className="mt-3 flex items-start gap-4 rounded-2xl border border-nude-dark/40 bg-base/60 p-4">
+   790→   790→                  <span className="flex h-10 w-10 flex-none items-center justify-center rounded-full bg-leaf/12 text-leaf">
+   791→   791→                    <PinIcon className="h-5 w-5" />
+   792→   792→                  </span>
+   793→   793→                  <span>
+   794→   794→                    <span className="block text-[0.65rem] uppercase tracking-[0.2em] text-leather-soft/70">
+   795→   795→                      Studio
+   796→   796→                    </span>
+   797→   797→                    <address className="not-italic text-sm leading-relaxed text-leather">
+   798→   798→                      Shop 22, Tea Tree Plus (TTP)
+   799→   799→                      <br />
+   800→   800→                      Modbury, South Australia 5092
+   801→   801→                    </address>
+   802→   802→                  </span>
+   803→   803→                </div>
+   804→   804→              </div>
+   805→   805→
+   806→   806→              <div className="rounded-3xl border border-leaf/30 bg-leaf/8 p-7 sm:p-8">
+   807→   807→                <h3 className="font-serif text-lg font-semibold text-leather">
+   808→   808→                  Online booking is live
+   809→   809→                </h3>
+   810→   810→                <p className="mt-2 text-sm leading-relaxed text-leather-soft">
+   811→   811→                  Online booking is live — pick a time above. We’ll confirm by
+   812→   812→                  email within 24 hours.
+   813→   813→                </p>
+   814→   814→              </div>
+   815→   815→            </aside>
+   816→   816→          </Reveal>
+   817→   817→        </div>
+   818→   818→      </div>
+   819→   819→    </section>
+   820→   820→  );
+   821→   821→}
+   822→   822→
+   823→   823→function StepIndicator({ current }: { current: Step }) {
+   824→   824→  if (current === "done") return null;
+   825→   825→  const steps: { id: 1 | 2 | 3; label: string }[] = [
+   826→   826→    { id: 1, label: "Service" },
+   827→   827→    { id: 2, label: "Date & time" },
+   828→   828→    { id: 3, label: "Details" },
+   829→   829→  ];
+   830→   830→  return (
+   831→   831→    <div className="mb-7 flex items-center justify-center gap-2 text-xs">
+   832→   832→      {steps.map((s, i) => {
+   833→   833→        const isCurrent = current === s.id;
+   834→   834→        const isPast =
+   835→   835→          (current === 2 && s.id === 1) ||
+   836→   836→          (current === 3 && (s.id === 1 || s.id === 2));
+   837→   837→        return (
+   838→   838→          <div key={s.id} className="flex items-center gap-2">
+   839→   839→            <span
+   840→   840→              className={cn(
+   841→   841→                "flex h-6 w-6 items-center justify-center rounded-full border text-[0.7rem] font-semibold transition-colors",
+   842→   842→                isCurrent && "border-leaf bg-leaf text-base",
+   843→   843→                isPast && "border-leaf/50 bg-leaf/10 text-leaf-dark",
+   844→   844→                !isCurrent && !isPast && "border-nude-dark/50 text-leather-soft/60"
+   845→   845→              )}
+   846→   846→              aria-current={isCurrent ? "step" : undefined}
+   847→   847→            >
+   848→   848→              {s.id}
+   849→   849→            </span>
+   850→   850→            <span
+   851→   851→              className={cn(
+   852→   852→                "hidden font-medium sm:inline",
+   853→   853→                isCurrent ? "text-leather" : "text-leather-soft/70"
+   854→   854→              )}
+   855→   855→            >
+   856→   856→              {s.label}
+   857→   857→            </span>
+   858→   858→            {i < steps.length - 1 && (
+   859→   859→              <span
+   860→   860→                aria-hidden
+   861→   861→                className="mx-1 h-px w-6 bg-nude-dark/40 sm:w-8"
+   862→   862→              />
+   863→   863→            )}
+   864→   864→          </div>
+   865→   865→        );
+   866→   866→      })}
+   867→   867→    </div>
+   868→   868→  );
+   869→   869→}
+   870→   870→
+   871→   871→function StepHeader({
+   872→   872→  eyebrow,
+   873→   873→  title,
+   874→   874→  subtitle,
+   875→   875→}: {
+   876→   876→  eyebrow: string;
+   877→   877→  title: string;
+   878→   878→  subtitle: string;
+   879→   879→}) {
+   880→   880→  return (
+   881→   881→    <div>
+   882→   882→      <p className="text-[0.65rem] font-semibold uppercase tracking-[0.28em] text-leaf">
+   883→   883→        {eyebrow}
+   884→   884→      </p>
+   885→   885→      <h3 className="mt-2 font-serif text-2xl font-semibold text-leather">
+   886→   886→        {title}
+   887→   887→      </h3>
+   888→   888→      <p className="mt-2 text-sm leading-relaxed text-leather-soft">
+   889→   889→        {subtitle}
+   890→   890→      </p>
+   891→   891→    </div>
+   892→   892→  );
+   893→   893→}
+   894→   894→
+   895→   895→function Field({
+   896→   896→  label,
+   897→   897→  htmlFor,
+   898→   898→  required,
+   899→   899→  hint,
+   900→   900→  error,
+   901→   901→  className,
+   902→   902→  children,
+   903→   903→}: {
+   904→   904→  label: string;
+   905→   905→  htmlFor: string;
+   906→   906→  required?: boolean;
+   907→   907→  hint?: string;
+   908→   908→  error?: string;
+   909→   909→  className?: string;
+   910→   910→  children: React.ReactNode;
+   911→   911→}) {
+   912→   912→  return (
+   913→   913→    <div className={className}>
+   914→   914→      <div className="mb-1.5 flex items-baseline justify-between">
+   915→   915→        <label
+   916→   916→          htmlFor={htmlFor}
+   917→   917→          className="text-sm font-medium text-leather"
+   918→   918→        >
+   919→   919→          {label}
+   920→   920→          {required && <span className="ml-1 text-leaf">*</span>}
+   921→   921→        </label>
+   922→   922→        {hint && (
+   923→   923→          <span className="text-[0.65rem] uppercase tracking-[0.18em] text-leather-soft/60">
+   924→   924→            {hint}
+   925→   925→          </span>
+   926→   926→        )}
+   927→   927→      </div>
+   928→   928→      {children}
+   929→   929→      {error && <p className="mt-1.5 text-xs text-destructive">{error}</p>}
+   930→   930→    </div>
+   931→   931→  );
+   932→   932→}
+   933→   933→
+   934→   934→export default Contact;
+   935→   935→

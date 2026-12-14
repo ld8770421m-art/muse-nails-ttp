@@ -36,6 +36,7 @@ type BookingEmailData = {
   clientPhone?: string;
   serviceName: string;
   servicePrice: string;
+  staffName?: string;
   startAt: Date;
   endAt: Date;
   adelaideDate: string;
@@ -83,6 +84,7 @@ export async function sendOwnerAlert(d: BookingEmailData): Promise<void> {
     d.clientPhone ? `Phone: ${d.clientPhone}` : `Phone: (not provided)`,
     ``,
     `Service: ${d.serviceName} (${d.servicePrice})`,
+    `With: ${d.staffName ?? "Any available technician"}`,
     `When: ${d.adelaideDate} at ${d.adelaideTime} (Adelaide)`,
     d.clientMessage ? `Message: ${d.clientMessage}` : `Message: (none)`,
     ``,

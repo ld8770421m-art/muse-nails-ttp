@@ -1,7 +1,8 @@
 /**
  * Slots API
- *  GET /api/slots?service=<slug>&date=yyyy-MM-dd
+ *  GET /api/slots?service=<slug>&date=yyyy-MM-dd[&staff=<slug>]
  *  Returns the available 30-min slots for the given Adelaide local date.
+ *  If `staff` is provided, slots are computed for that technician only.
  */
 
 import { NextResponse } from "next/server";
@@ -12,6 +13,7 @@ export async function GET(request: Request) {
   const url = new URL(request.url);
   const serviceSlug = url.searchParams.get("service");
   const date = url.searchParams.get("date");
+  const staffSlug = url.searchParams.get("staff");
 
   if (!serviceSlug || !date) {
     return NextResponse.json(
@@ -28,7 +30,9 @@ export async function GET(request: Request) {
     );
   }
 
-  const service = await db.service.findUnique({ where: { slug: serviceSlug } });
+  const service = await db.service.findUnique({
+    where: { slug: serviceSlug },
+  });
   if (!service || !service.active) {
     return NextResponse.json(
       { ok: false, error: "Service not found." },
@@ -36,7 +40,22 @@ export async function GET(request: Request) {
     );
   }
 
-  const slots = await getSlotsForDate(date, service);
+  // Resolve the optional staff member.
+  let staffId: string | null = null;
+  if (staffSlug) {
+    const staff = await db.staff.findUnique({
+      where: { slug: staffSlug },
+    });
+    if (!staff || !staff.active) {
+      return NextResponse.json(
+        { ok: false, error: "Staff member not found." },
+        { status: 404 }
+      );
+    }
+    staffId = staff.id;
+  }
+
+  const slots = await getSlotsForDate(date, service, staffId);
   return NextResponse.json({
     ok: true,
     date,

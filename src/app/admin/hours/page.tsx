@@ -2,26 +2,15 @@ import { redirect } from "next/navigation";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { Clock } from "lucide-react";
+import {
+  HoursManager,
+  type HoursRow,
+  type ClosureRow,
+} from "@/components/admin/hours-manager";
 
 export const dynamic = "force-dynamic";
 
-const DAY_NAMES = [
-  "Sunday",
-  "Monday",
-  "Tuesday",
-  "Wednesday",
-  "Thursday",
-  "Friday",
-  "Saturday",
-];
-
-function format12h(hhmm: string): string {
-  const [h, m] = hhmm.split(":").map(Number);
-  const ampm = h >= 12 ? "pm" : "am";
-  const hour12 = h % 12 === 0 ? 12 : h % 12;
-  return `${hour12}:${m.toString().padStart(2, "0")} ${ampm}`;
-}
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 export default async function AdminHoursPage() {
   const session = await getServerSession(authOptions);
@@ -32,6 +21,36 @@ export default async function AdminHoursPage() {
   const hours = await db.operatingHours.findMany({
     orderBy: { dayOfWeek: "asc" },
   });
+
+  // Always render all 7 rows — the seed should create them, but the salon
+  // owner could delete a row via the database. Fall back to sensible defaults.
+  const hoursByDay = new Map(hours.map((h) => [h.dayOfWeek, h]));
+  const rows: HoursRow[] = Array.from({ length: 7 }, (_, dayOfWeek) => {
+    const h = hoursByDay.get(dayOfWeek);
+    return {
+      id: h?.id ?? null,
+      dayOfWeek,
+      openTime: h?.openTime ?? "09:00",
+      closeTime: h?.closeTime ?? "17:00",
+      isActive: h?.isActive ?? false,
+    };
+  });
+
+  // Closures within the next 30 days (plus a small look-back so a closure
+  // added for "today" still appears in the list).
+  const now = new Date();
+  const start = new Date(now.getTime() - DAY_MS);
+  const cutoff = new Date(now.getTime() + 30 * DAY_MS);
+  const closures = await db.closure.findMany({
+    where: { date: { gte: start, lte: cutoff } },
+    orderBy: { date: "asc" },
+  });
+
+  const closureRows: ClosureRow[] = closures.map((c) => ({
+    id: c.id,
+    date: c.date.toISOString(),
+    reason: c.reason,
+  }));
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 sm:py-10 lg:px-8">
@@ -50,64 +69,9 @@ export default async function AdminHoursPage() {
         </div>
       </header>
 
-      <div className="mt-6 rounded-2xl border border-leaf/30 bg-leaf/8 px-5 py-4 text-sm leading-relaxed text-leather-soft">
-        <p>
-          Edit hours by updating{" "}
-          <code className="rounded bg-base/60 px-1.5 py-0.5 font-mono text-[0.75rem] text-leather">
-            prisma/seed.ts
-          </code>{" "}
-          and re-running{" "}
-          <code className="rounded bg-base/60 px-1.5 py-0.5 font-mono text-[0.75rem] text-leather">
-            bun run db:seed
-          </code>
-          . Inline editing will arrive in a future release.
-        </p>
+      <div className="mt-8">
+        <HoursManager hours={rows} closures={closureRows} />
       </div>
-
-      <div className="mt-6 overflow-hidden rounded-2xl border border-nude-dark/50 bg-base shadow-sm">
-        <ul className="divide-y divide-nude-dark/25">
-          {hours.map((h) => {
-            const closed = !h.isActive;
-            return (
-              <li
-                key={h.id}
-                className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between"
-              >
-                <div className="flex items-center gap-3">
-                  <span className="flex h-9 w-9 flex-none items-center justify-center rounded-full bg-leaf/12 text-leaf">
-                    <Clock className="h-4 w-4" />
-                  </span>
-                  <div>
-                    <p className="font-medium text-leather">
-                      {DAY_NAMES[h.dayOfWeek]}
-                    </p>
-                    <p className="text-xs text-leather-soft">
-                      {closed
-                        ? "Salon closed"
-                        : `${format12h(h.openTime)} — ${format12h(h.closeTime)}`}
-                    </p>
-                  </div>
-                </div>
-                <span
-                  className={
-                    closed
-                      ? "inline-flex items-center rounded-full border border-nude-dark/40 bg-nude/40 px-2.5 py-0.5 text-[0.65rem] font-semibold uppercase tracking-[0.12em] text-leather-soft"
-                      : "inline-flex items-center rounded-full border border-leaf/40 bg-leaf-light/25 px-2.5 py-0.5 text-[0.65rem] font-semibold uppercase tracking-[0.12em] text-leaf-dark"
-                  }
-                >
-                  {closed ? "Closed" : "Open"}
-                </span>
-              </li>
-            );
-          })}
-        </ul>
-      </div>
-
-      <p className="mt-4 text-xs leading-relaxed text-leather-soft/80">
-        Times are Adelaide local. Closed days show no available times in the
-        booking widget. Public holidays and one-off closures can be added via
-        the <code className="font-mono">Closure</code> model in the database.
-      </p>
     </div>
   );
 }

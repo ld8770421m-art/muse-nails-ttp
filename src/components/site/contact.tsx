@@ -29,6 +29,13 @@ type Service = {
   durationMin: number;
 };
 
+type Staff = {
+  slug: string;
+  name: string;
+  bio: string | null;
+  color: string | null;
+};
+
 type Slot = {
   startAt: string;
   endAt: string;
@@ -43,6 +50,7 @@ type BookingResponse = {
   status?: string;
   startAt?: string;
   serviceName?: string;
+  staffName?: string | null;
   error?: string;
 };
 
@@ -78,6 +86,16 @@ function formatLongDate(d: Date): string {
   }).format(d);
 }
 
+/** Format an ISO UTC string as Adelaide local HH:mm (24h). */
+function isoToAdelaideLabel(iso: string): string {
+  return new Intl.DateTimeFormat("en-AU", {
+    timeZone: "Australia/Adelaide",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).format(new Date(iso));
+}
+
 type Step = 1 | 2 | 3 | "done";
 
 const inputClass =
@@ -95,6 +113,12 @@ export function Contact() {
   const [services, setServices] = useState<Service[]>([]);
   const [servicesLoading, setServicesLoading] = useState(true);
   const [selectedServiceSlug, setSelectedServiceSlug] = useState<string | null>(
+    null
+  );
+
+  // Staff (fetched on mount; the picker is hidden if no staff are set up)
+  const [staff, setStaff] = useState<Staff[]>([]);
+  const [selectedStaffSlug, setSelectedStaffSlug] = useState<string | null>(
     null
   );
 
@@ -120,6 +144,7 @@ export function Contact() {
   // Confirmation
   const [confirmation, setConfirmation] = useState<{
     serviceName: string;
+    staffName: string | null;
     date: Date;
     timeLabel: string;
   } | null>(null);
@@ -154,23 +179,49 @@ export function Contact() {
     };
   }, []);
 
-  // Fetch slots when date or service changes
+  // Fetch active staff on mount — used to decide whether to show the picker.
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/staff")
+      .then((r) => r.json())
+      .then((data) => {
+        if (cancelled) return;
+        if (data.ok && Array.isArray(data.staff)) {
+          setStaff(data.staff);
+        }
+      })
+      .catch(() => {
+        // Non-fatal — the picker simply stays hidden.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Clear the selected slot whenever the service or date changes (but NOT
+  // when the staff selection changes — the user keeps their slot across a
+  // staff swap, and the slots refetch below will reveal whether it’s still
+  // available).
+  useEffect(() => {
+    setSelectedSlotStart(null);
+  }, [selectedServiceSlug, selectedDate]);
+
+  // Fetch slots whenever service, date, or staff changes.
   useEffect(() => {
     if (!selectedServiceSlug || !selectedDate) {
       setSlots(null);
-      setSelectedSlotStart(null);
       return;
     }
     let cancelled = false;
     const dateKey = dateKeyFromDate(selectedDate);
     setSlotsLoading(true);
     setSlots(null);
-    setSelectedSlotStart(null);
-    fetch(
-      `/api/slots?service=${encodeURIComponent(
-        selectedServiceSlug
-      )}&date=${dateKey}`
-    )
+    const params = new URLSearchParams({
+      service: selectedServiceSlug,
+      date: dateKey,
+    });
+    if (selectedStaffSlug) params.set("staff", selectedStaffSlug);
+    fetch(`/api/slots?${params.toString()}`)
       .then((r) => r.json())
       .then((data) => {
         if (cancelled) return;
@@ -190,21 +241,38 @@ export function Contact() {
     return () => {
       cancelled = true;
     };
-  }, [selectedServiceSlug, selectedDate]);
+  }, [selectedServiceSlug, selectedDate, selectedStaffSlug]);
 
   const selectedService = useMemo(
     () => services.find((s) => s.slug === selectedServiceSlug) ?? null,
     [services, selectedServiceSlug]
   );
 
+  // The selected slot must still be present in the latest slot list AND
+  // available. If a staff change makes it unavailable, this becomes null
+  // and we surface a warning prompting the client to pick another time.
   const selectedSlot = useMemo(
-    () => slots?.find((s) => s.startAt === selectedSlotStart) ?? null,
+    () =>
+      slots?.find(
+        (s) => s.startAt === selectedSlotStart && s.available
+      ) ?? null,
     [slots, selectedSlotStart]
   );
+
+  const selectedStaff = useMemo(
+    () => staff.find((s) => s.slug === selectedStaffSlug) ?? null,
+    [staff, selectedStaffSlug]
+  );
+
+  // Has the user picked a slot that is no longer available with the current
+  // staff filter? (Only meaningful once slots have loaded.)
+  const slotUnavailable =
+    !!selectedSlotStart && !slotsLoading && slots !== null && !selectedSlot;
 
   function reset() {
     setStep(1);
     setSelectedServiceSlug(null);
+    setSelectedStaffSlug(null);
     setSelectedDate(undefined);
     setSlots(null);
     setSelectedSlotStart(null);
@@ -248,6 +316,7 @@ export function Contact() {
         body: JSON.stringify({
           serviceSlug: selectedService.slug,
           startAt: selectedSlot.startAt,
+          staffSlug: selectedStaffSlug,
           name: details.name,
           email: details.email,
           phone: details.phone || undefined,
@@ -261,6 +330,7 @@ export function Contact() {
       }
       setConfirmation({
         serviceName: selectedService.name,
+        staffName: selectedStaff?.name ?? null,
         date: selectedDate,
         timeLabel: selectedSlot.label,
       });
@@ -543,15 +613,68 @@ export function Contact() {
                     />
 
                     {/* Selection summary */}
-                    {selectedService && selectedSlot && selectedDate && (
+                    {selectedService && selectedSlotStart && selectedDate && (
                       <div className="mt-5 rounded-xl border border-leaf/30 bg-leaf/8 px-4 py-3 text-sm text-leather">
                         <p className="font-medium text-leather">
                           {selectedService.name}
                         </p>
                         <p className="mt-0.5 text-xs text-leather-soft">
                           {formatLongDate(selectedDate)} at{" "}
-                          {formatTime12(selectedSlot.label)} ·{" "}
-                          {formatAUD(selectedService.priceCents)}
+                          {formatTime12(isoToAdelaideLabel(selectedSlotStart))}{" "}
+                          · {formatAUD(selectedService.priceCents)}
+                        </p>
+                      </div>
+                    )}
+
+                    {/* Staff picker (hidden if no staff are set up) */}
+                    {staff.length > 0 && (
+                      <div className="mt-6">
+                        <p className="text-[0.65rem] font-semibold uppercase tracking-[0.28em] text-leaf">
+                          Pick a technician
+                        </p>
+                        <p className="mt-1 text-xs text-leather-soft">
+                          Optional — leave it as “Any available” and we’ll match
+                          you with the next free nail artist.
+                        </p>
+                        <ul className="mt-3 grid gap-2 sm:grid-cols-2">
+                          <li>
+                            <StaffOption
+                              selected={selectedStaffSlug === null}
+                              onClick={() => setSelectedStaffSlug(null)}
+                              name="Any available"
+                              hint="We’ll match you with the next free technician."
+                              swatch={null}
+                            />
+                          </li>
+                          {staff.map((s) => (
+                            <li key={s.slug}>
+                              <StaffOption
+                                selected={selectedStaffSlug === s.slug}
+                                onClick={() =>
+                                  setSelectedStaffSlug(
+                                    selectedStaffSlug === s.slug ? null : s.slug
+                                  )
+                                }
+                                name={s.name}
+                                hint={s.bio ?? undefined}
+                                swatch={s.color}
+                              />
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+
+                    {/* Slot unavailable warning (after a staff swap) */}
+                    {slotUnavailable && (
+                      <div className="mt-5 rounded-xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+                        <p className="font-medium">
+                          The time you picked isn’t available
+                          {selectedStaff ? ` with ${selectedStaff.name}` : ""}.
+                        </p>
+                        <p className="mt-0.5 text-xs text-destructive/80">
+                          Please go back and choose another time, or switch to
+                          “Any available”.
                         </p>
                       </div>
                     )}
@@ -681,7 +804,7 @@ export function Contact() {
                         </button>
                         <button
                           type="submit"
-                          disabled={submitting}
+                          disabled={submitting || slotUnavailable}
                           className="inline-flex items-center justify-center gap-2 rounded-full bg-leaf px-7 py-3 text-sm font-medium text-base shadow-sm transition-all duration-300 hover:bg-leaf-dark hover:shadow-md disabled:cursor-not-allowed disabled:opacity-70"
                         >
                           {submitting ? (
@@ -729,6 +852,14 @@ export function Contact() {
                             {confirmation.serviceName}
                           </dd>
                         </div>
+                        {confirmation.staffName && (
+                          <div className="flex items-baseline justify-between gap-3">
+                            <dt className="text-leather-soft">Technician</dt>
+                            <dd className="font-medium text-leather">
+                              {confirmation.staffName}
+                            </dd>
+                          </div>
+                        )}
                         <div className="flex items-baseline justify-between gap-3">
                           <dt className="text-leather-soft">Date</dt>
                           <dd className="font-medium text-leather">
@@ -928,6 +1059,51 @@ function Field({
       {children}
       {error && <p className="mt-1.5 text-xs text-destructive">{error}</p>}
     </div>
+  );
+}
+
+function StaffOption({
+  selected,
+  onClick,
+  name,
+  hint,
+  swatch,
+}: {
+  selected: boolean;
+  onClick: () => void;
+  name: string;
+  hint?: string;
+  swatch: string | null;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={selected}
+      className={cn(
+        "flex h-full w-full flex-col items-start gap-1 rounded-xl border bg-nude/30 p-3 text-left transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_12px_28px_-20px_rgba(74,42,24,0.45)]",
+        selected
+          ? "border-leaf ring-2 ring-leaf/30"
+          : "border-nude-dark/40 hover:border-leaf/40"
+      )}
+    >
+      <span className="flex items-center gap-2">
+        <span
+          className="h-3.5 w-3.5 flex-none rounded-full border border-nude-dark/50"
+          style={{ backgroundColor: swatch ?? "transparent" }}
+          aria-hidden
+        />
+        <span className="text-sm font-medium text-leather">{name}</span>
+        {selected && (
+          <Check className="h-3.5 w-3.5 text-leaf" strokeWidth={3} />
+        )}
+      </span>
+      {hint && (
+        <span className="text-xs leading-relaxed text-leather-soft">
+          {hint}
+        </span>
+      )}
+    </button>
   );
 }
 

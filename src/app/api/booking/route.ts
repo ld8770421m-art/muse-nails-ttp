@@ -21,6 +21,7 @@ const bookingSchema = z.object({
   email: z.string().trim().email("A valid email is required."),
   phone: z.string().trim().optional(),
   message: z.string().trim().optional(),
+  staffSlug: z.string().nullable().optional(),
   marketingConsent: z.boolean().optional().default(false),
 });
 
@@ -69,9 +70,28 @@ export async function POST(request: Request) {
   const startAt = new Date(data.startAt);
   const endAt = new Date(startAt.getTime() + service.durationMin * 60 * 1000);
 
-  // Re-validate the slot against the live availability engine.
+  // Resolve the optional staff member. If a slug is supplied, the staff
+  // member must exist and be active; otherwise the booking is "Any available".
+  let staffId: string | null = null;
+  let staffName: string | null = null;
+  if (data.staffSlug) {
+    const staff = await db.staff.findUnique({
+      where: { slug: data.staffSlug },
+    });
+    if (!staff || !staff.active) {
+      return NextResponse.json(
+        { ok: false, error: "That staff member is no longer available." },
+        { status: 422 }
+      );
+    }
+    staffId = staff.id;
+    staffName = staff.name;
+  }
+
+  // Re-validate the slot against the live availability engine, taking the
+  // chosen staff member into account.
   try {
-    await assertSlotBookable(startAt, endAt, service);
+    await assertSlotBookable(startAt, endAt, service, staffId);
   } catch (err) {
     return NextResponse.json(
       {
@@ -121,6 +141,7 @@ export async function POST(request: Request) {
     data: {
       clientId: client.id,
       serviceId: service.id,
+      staffId,
       startAt,
       endAt,
       status: "PENDING",
@@ -129,7 +150,7 @@ export async function POST(request: Request) {
       confirmToken,
       cancelToken,
     },
-    include: { service: true, client: true },
+    include: { service: true, client: true, staff: true },
   });
 
   // Fire emails (non-blocking — failures are logged, not surfaced to the client).
@@ -141,6 +162,7 @@ export async function POST(request: Request) {
     clientPhone: client.phone ?? undefined,
     serviceName: service.name,
     servicePrice: money(service.priceCents),
+    staffName: staffName ?? undefined,
     startAt,
     endAt,
     adelaideDate,
@@ -158,6 +180,7 @@ export async function POST(request: Request) {
     status: booking.status,
     startAt: booking.startAt.toISOString(),
     serviceName: service.name,
+    staffName: staffName ?? null,
   });
 }
 
@@ -171,7 +194,7 @@ export async function GET() {
   const bookings = await db.booking.findMany({
     orderBy: { startAt: "desc" },
     take: 100,
-    include: { service: true, client: true },
+    include: { service: true, client: true, staff: true },
   });
 
   return NextResponse.json({
@@ -183,6 +206,7 @@ export async function GET() {
       clientEmail: b.client.email,
       clientPhone: b.client.phone,
       serviceName: b.service.name,
+      staffName: b.staff?.name ?? null,
       startAt: b.startAt.toISOString(),
       endAt: b.endAt.toISOString(),
       message: b.clientMessage,

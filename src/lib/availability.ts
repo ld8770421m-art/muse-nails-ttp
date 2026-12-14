@@ -7,9 +7,14 @@
  *
  * Slot generation rule:
  *  - Slots every 30 minutes on the half-hour from openTime to closeTime.
- *  - A slot is available if no overlapping booking (status PENDING or CONFIRMED)
- *    exists for the same start time, AND the slot fits entirely within the
- *    salon's open hours for that day.
+ *  - A slot is available if it fits entirely within the salon's open hours
+ *    for that day AND no overlapping booking (status PENDING or CONFIRMED)
+ *    conflicts with it, taking the chosen staff member into account:
+ *      · Specific staff chosen — slot is available if THAT staff member has
+ *        no overlapping booking (other staff's bookings don't block it).
+ *      · "Any available" — slot is available if at least one active staff
+ *        member has no overlapping booking. If no staff exist, fall back to
+ *        the legacy behaviour (slot available if no overlapping booking).
  *  - Only future slots are returned (at least 2 hours lead time from now).
  */
 
@@ -129,12 +134,18 @@ export type Slot = {
 /**
  * Compute available slots for a given Adelaide local date (yyyy-MM-dd).
  *
- * @param dateStr Adelaide local date as yyyy-MM-dd
- * @param service The service being booked (used for slot duration & double-booking)
+ * @param dateStr   Adelaide local date as yyyy-MM-dd
+ * @param service   The service being booked (used for slot duration & double-booking)
+ * @param staffId   Optional staff id. If a specific technician is chosen, only
+ *                  their bookings block a slot. If null/omitted ("Any
+ *                  available"), a slot is available if at least one active
+ *                  staff member is free — falling back to the legacy
+ *                  "any overlapping booking blocks" rule when no staff exist.
  */
 export async function getSlotsForDate(
   dateStr: string,
-  service: Service
+  service: Service,
+  staffId?: string | null
 ): Promise<Slot[]> {
   // Fetch operating hours for that weekday.
   const dow = adelaideDayOfWeek(new Date(`${dateStr}T12:00:00Z`));
@@ -166,6 +177,12 @@ export async function getSlotsForDate(
     },
   });
 
+  // Fetch the active staff roster (used for the "Any available" rule).
+  const activeStaff = await db.staff.findMany({
+    where: { active: true },
+    select: { id: true },
+  });
+
   // Now build 30-min slots.
   const slots: Slot[] = [];
   const slotStep = 30; // minutes
@@ -180,9 +197,11 @@ export async function getSlotsForDate(
     const mm = (t % 60).toString().padStart(2, "0");
     const startUtc = adelaideToUtc(dateStr, `${hh}:${mm}`);
     const endUtc = new Date(startUtc.getTime() + serviceDuration * 60 * 1000);
+    const sStart = startUtc.getTime();
+    const sEnd = endUtc.getTime();
 
     // Skip past slots with insufficient lead time.
-    if (startUtc.getTime() - nowUtc.getTime() < minLeadMs) {
+    if (sStart - nowUtc.getTime() < minLeadMs) {
       slots.push({
         startAt: startUtc.toISOString(),
         endAt: endUtc.toISOString(),
@@ -193,21 +212,37 @@ export async function getSlotsForDate(
       continue;
     }
 
-    // Check overlap with existing bookings.
-    const overlaps = existing.some((b) => {
+    const overlaps = (b: Booking): boolean => {
       const bStart = b.startAt.getTime();
       const bEnd = b.endAt.getTime();
-      const sStart = startUtc.getTime();
-      const sEnd = endUtc.getTime();
       return sStart < bEnd && bStart < sEnd;
-    });
+    };
+
+    let available: boolean;
+    if (staffId) {
+      // A specific technician was chosen — only their bookings block the slot.
+      available = !existing.some((b) => b.staffId === staffId && overlaps(b));
+    } else if (activeStaff.length === 0) {
+      // No staff set up yet — fall back to the legacy rule: any overlapping
+      // booking blocks the slot.
+      available = !existing.some((b) => overlaps(b));
+    } else {
+      // "Any available" — slot is available if at least one active staff
+      // member has no overlapping booking.
+      const bookedStaffIds = new Set(
+        existing
+          .filter((b) => b.staffId !== null && overlaps(b))
+          .map((b) => b.staffId as string)
+      );
+      available = activeStaff.some((s) => !bookedStaffIds.has(s.id));
+    }
 
     slots.push({
       startAt: startUtc.toISOString(),
       endAt: endUtc.toISOString(),
       label: `${hh}:${mm}`,
       dateKey: dateStr,
-      available: !overlaps,
+      available,
     });
   }
 
@@ -217,12 +252,13 @@ export async function getSlotsForDate(
 /**
  * Validate that a chosen slot is bookable.
  * Throws if the slot is in the past, outside hours, on a closed day,
- * or overlaps an existing booking.
+ * or overlaps an existing booking (taking the chosen staff into account).
  */
 export async function assertSlotBookable(
   startAt: Date,
   endAt: Date,
-  service: Service
+  service: Service,
+  staffId?: string | null
 ): Promise<void> {
   const now = new Date();
   if (startAt.getTime() - now.getTime() < 2 * 60 * 60 * 1000) {
@@ -230,7 +266,7 @@ export async function assertSlotBookable(
   }
 
   const dateStr = formatAdelaideDate(startAt);
-  const slots = await getSlotsForDate(dateStr, service);
+  const slots = await getSlotsForDate(dateStr, service, staffId);
   const slot = slots.find(
     (s) => s.startAt === startAt.toISOString() && s.available
   );
