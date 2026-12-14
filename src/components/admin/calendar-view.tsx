@@ -463,22 +463,31 @@ export function CalendarView() {
         for (const key of weekDays) closed.set(key, false);
       }
     }
+    // One hour of visual buffer before opening so the first business hour
+    // label/booking isn't flush against the grid top. Bookings can't be
+    // placed in the buffer — the slot engine still enforces business hours.
+    const displayOpen = Math.max(0, open - 60);
     return {
       openMin: open,
       closeMin: close,
+      displayOpenMin: displayOpen,
       closedDays: closed,
-      totalSlots: Math.max(1, Math.round((close - open) / 30)),
+      totalSlots: Math.max(1, Math.round((close - displayOpen) / 30)),
     };
   }, [weekDays, hoursByDow, hours]);
 
   const gridHeight = weekGrid.totalSlots * SLOT_H;
 
   const gutterLabels = useMemo(() => {
-    const labels: { index: number; text: string }[] = [];
+    const labels: { index: number; text: string; inHours: boolean }[] = [];
     for (let i = 0; i < weekGrid.totalSlots; i++) {
-      const t = weekGrid.openMin + i * 30;
+      const t = weekGrid.displayOpenMin + i * 30;
       if (i === 0 || t % 60 === 0) {
-        labels.push({ index: i, text: minuteLabel(t) });
+        labels.push({
+          index: i,
+          text: minuteLabel(t),
+          inHours: t >= weekGrid.openMin,
+        });
       }
     }
     return labels;
@@ -544,10 +553,10 @@ export function CalendarView() {
     const dayIndex = weekDays.indexOf(todayKey);
     if (dayIndex === -1) return null;
     const minutes = adelaideMinutes(now);
-    const top = ((minutes - weekGrid.openMin) / 30) * SLOT_H;
+    const top = ((minutes - weekGrid.displayOpenMin) / 30) * SLOT_H;
     if (top < 0 || top > gridHeight - 2) return null;
     return { dayIndex, top };
-  }, [now, todayKey, weekDays, weekGrid.openMin, gridHeight]);
+  }, [now, todayKey, weekDays, weekGrid.displayOpenMin, gridHeight]);
 
   /* ---- Navigation ---- */
 
@@ -625,7 +634,7 @@ export function CalendarView() {
         Math.max(0, Math.floor((e.clientY - slotsRect.top) / SLOT_H))
       );
 
-      const targetMinutes = weekGrid.openMin + slotIndex * 30;
+      const targetMinutes = weekGrid.displayOpenMin + slotIndex * 30;
       const targetKey = weekDays[dayIndex];
       const hh = pad2(Math.floor(targetMinutes / 60));
       const mm = pad2(targetMinutes % 60);
@@ -664,7 +673,7 @@ export function CalendarView() {
     [
       dragBookingId,
       weekDays,
-      weekGrid.openMin,
+      weekGrid.displayOpenMin,
       weekGrid.totalSlots,
       rangeKeys,
       loadRange,
@@ -916,11 +925,16 @@ export function CalendarView() {
                 className="relative shrink-0 border-r border-nude-dark/25"
                 style={{ width: GUTTER_W, height: gridHeight }}
               >
-                {gutterLabels.map(({ index, text }) => (
+                {gutterLabels.map(({ index, text, inHours }) => (
                   <span
                     key={index}
-                    className="absolute right-1.5 -translate-y-1/2 text-[10px] font-medium tabular-nums text-leather-soft/80"
-                    style={{ top: index * SLOT_H }}
+                    className={cn(
+                      "absolute right-1.5 text-[10px] font-medium tabular-nums",
+                      inHours
+                        ? "-translate-y-1/2 text-leather-soft/80"
+                        : "top-1 text-leather-soft/40"
+                    )}
+                    style={inHours ? { top: index * SLOT_H } : undefined}
                   >
                     {text}
                   </span>
@@ -967,7 +981,7 @@ export function CalendarView() {
                       key={i}
                       className={cn(
                         "border-t",
-                        (weekGrid.openMin + i * 30) % 60 === 0
+                        (weekGrid.displayOpenMin + i * 30) % 60 === 0
                           ? "border-nude-dark/30"
                           : "border-nude-dark/12"
                       )}
@@ -975,6 +989,18 @@ export function CalendarView() {
                     />
                   ))}
                 </div>
+
+                {/* Pre-hours buffer — dimmed strip above opening time */}
+                {weekGrid.displayOpenMin < weekGrid.openMin && (
+                  <div
+                    className="pointer-events-none absolute left-0 right-0 top-0 bg-cream/70"
+                    style={{
+                      height:
+                        ((weekGrid.openMin - weekGrid.displayOpenMin) / 30) *
+                        SLOT_H,
+                    }}
+                  />
+                )}
 
                 {/* Loading skeleton */}
                 {loading && weekEvents.length === 0 && !error && (
@@ -1014,7 +1040,7 @@ export function CalendarView() {
                   const canDrag = isDraggable(b.status);
                   const top = Math.max(
                     0,
-                    ((e.startMin - weekGrid.openMin) / 30) * SLOT_H
+                    ((e.startMin - weekGrid.displayOpenMin) / 30) * SLOT_H
                   );
                   const rawHeight = ((e.endMin - e.startMin) / 30) * SLOT_H;
                   const height = Math.max(
