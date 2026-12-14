@@ -528,7 +528,7 @@ export function Contact() {
                           <Loader2 className="h-4 w-4 animate-spin text-leaf" />
                           Checking the daybook…
                         </div>
-                      ) : slots && slots.length > 0 ? (
+                      ) : slots && slots.some((slot) => slot.available) ? (
                         <>
                           <div className="mb-3 flex items-center gap-2 text-xs uppercase tracking-[0.18em] text-leather-soft/80">
                             <CalendarDays className="h-3.5 w-3.5" />
@@ -569,9 +569,10 @@ export function Contact() {
                           </ul>
                         </>
                       ) : (
-                        <p className="rounded-xl border border-dashed border-nude-dark/40 bg-nude/10 px-4 py-6 text-center text-sm text-leather-soft">
-                          No times available on this day. Please try another
-                          date.
+                        <p className="rounded-xl border border-dashed border-nude-dark/40 bg-nude/10 px-4 py-6 text-center text-sm leading-relaxed text-leather-soft">
+                          {selectedStaff
+                            ? `No times available for ${selectedStaff.name} on ${formatLongDate(selectedDate)}. They may not be rostered that day — try another date or choose “Any available”.`
+                            : "No times available on this date. Try another day."}
                         </p>
                       )}
                     </div>

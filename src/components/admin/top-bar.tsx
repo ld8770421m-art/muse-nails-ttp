@@ -14,6 +14,7 @@ const NAV_LINKS = [
   { label: "Services", href: "/admin/services" },
   { label: "Hours", href: "/admin/hours" },
   { label: "Staff", href: "/admin/staff" },
+  { label: "Roster", href: "/admin/roster" },
 ] as const;
 
 export function AdminTopBar({ authenticated }: { authenticated: boolean }) {

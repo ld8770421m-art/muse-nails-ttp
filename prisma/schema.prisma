@@ -103,7 +103,56 @@ model Staff {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  bookings Booking[]
+  bookings  Booking[]
+  patterns  StaffPattern[]
+  shifts    StaffShift[]
+  timeOff   StaffTimeOff[]
+}
+
+// ---- Recurring weekly roster template per staff member ----
+// For permanent staff — set once, repeats every week.
+// dayOfWeek: 0=Sun..6=Sat. One row per staff per day they work.
+model StaffPattern {
+  id        String   @id @default(cuid())
+  staffId   String
+  staff     Staff    @relation(fields: [staffId], references: [id], onDelete: Cascade)
+  dayOfWeek Int
+  startTime String   // "09:00" (Adelaide local)
+  endTime   String   // "17:30"
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([staffId, dayOfWeek])
+}
+
+// ---- Date-specific shifts (casuals / one-off changes) ----
+// Overrides or adds to the pattern for one specific date.
+model StaffShift {
+  id        String   @id @default(cuid())
+  staffId   String
+  staff     Staff    @relation(fields: [staffId], references: [id], onDelete: Cascade)
+  date      DateTime // the shift date (Adelaide midnight, stored UTC)
+  startTime String
+  endTime   String
+  note      String?
+  createdAt DateTime @default(now())
+
+  @@index([staffId, date])
+  @@index([date])
+}
+
+// ---- Days off (sick leave, annual leave) ----
+// Cancels the pattern for that date.
+model StaffTimeOff {
+  id        String   @id @default(cuid())
+  staffId   String
+  staff     Staff    @relation(fields: [staffId], references: [id], onDelete: Cascade)
+  date      DateTime // the day off (Adelaide midnight, stored UTC)
+  reason    String?
+  createdAt DateTime @default(now())
+
+  @@index([staffId, date])
+  @@index([date])
 }
 
 // ---- Salon operating hours (per day of week) ----

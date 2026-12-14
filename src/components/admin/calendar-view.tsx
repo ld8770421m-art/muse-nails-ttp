@@ -75,8 +75,20 @@ export type CalendarHours = {
   isActive: boolean;
 };
 
+/** An active technician rostered on a given day (from the roster APIs). */
+export type RosteredStaff = {
+  staffId: string;
+  staffName: string;
+  color: string;
+};
+
 type CalendarResponse =
-  | { ok: true; bookings: CalendarBooking[]; hours: CalendarHours[] }
+  | {
+      ok: true;
+      bookings: CalendarBooking[];
+      hours: CalendarHours[];
+      rosteredByDay?: Record<string, RosteredStaff[]>;
+    }
   | { ok: false; error?: string };
 
 type PatchResponse =
@@ -334,6 +346,9 @@ export function CalendarView() {
   );
   const [bookings, setBookings] = useState<CalendarBooking[]>([]);
   const [hours, setHours] = useState<CalendarHours[]>([]);
+  const [rostered, setRostered] = useState<Record<string, RosteredStaff[]>>(
+    {}
+  );
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [dragBookingId, setDragBookingId] = useState<string | null>(null);
@@ -412,6 +427,7 @@ export function CalendarView() {
         }
         setBookings(data.bookings);
         setHours(data.hours);
+        setRostered(data.rosteredByDay ?? {});
       } catch (err) {
         if (seq !== fetchSeq.current) return;
         setError(
@@ -843,7 +859,8 @@ export function CalendarView() {
           {countText}
         </p>
         <p className="text-xs text-leather-soft/80">
-          Times shown in Adelaide local time. Click a booking for details.
+          Times shown in Adelaide local time. Coloured dots above each day mark
+          rostered technicians. Click a booking for details.
         </p>
       </div>
 
@@ -889,6 +906,9 @@ export function CalendarView() {
               />
               {weekDays.map((key) => {
                 const isToday = key === todayKey;
+                const rosteredToday = rostered[key] ?? [];
+                const shownDots = rosteredToday.slice(0, 5);
+                const extraDots = rosteredToday.length - shownDots.length;
                 return (
                   <div
                     key={key}
@@ -907,6 +927,29 @@ export function CalendarView() {
                     >
                       {Number(key.slice(8, 10))}
                     </span>
+                    {rosteredToday.length > 0 && (
+                      <span
+                        className="mt-1 flex items-center justify-center gap-1"
+                        role="img"
+                        aria-label={`Rostered: ${rosteredToday
+                          .map((r) => r.staffName)
+                          .join(", ")}`}
+                      >
+                        {shownDots.map((r) => (
+                          <span
+                            key={r.staffId}
+                            title={r.staffName}
+                            className="h-1.5 w-1.5 rounded-full"
+                            style={{ backgroundColor: r.color }}
+                          />
+                        ))}
+                        {extraDots > 0 && (
+                          <span className="text-[9px] font-medium leading-none text-leather-soft">
+                            +{extraDots}
+                          </span>
+                        )}
+                      </span>
+                    )}
                   </div>
                 );
               })}
