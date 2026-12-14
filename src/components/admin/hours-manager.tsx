@@ -125,7 +125,7 @@ export function HoursManager({
         }
       } catch (err) {
         failed += 1;
-        toast.error(`Couldn’t save ${DAY_NAMES[row.dayOfWeek]}.`, {
+        toast.error(`Couldn't save ${DAY_NAMES[row.dayOfWeek]}.`, {
           description:
             err instanceof Error
               ? err.message
@@ -138,7 +138,7 @@ export function HoursManager({
       toast.success("Weekly hours saved.");
     } else {
       toast.error(
-        `${failed} day${failed === 1 ? "" : "s"} couldn’t be saved.`
+        `${failed} day${failed === 1 ? "" : "s"} couldn't be saved.`
       );
     }
     // Refresh either way so any partially-applied changes are reflected.
@@ -169,7 +169,7 @@ export function HoursManager({
       setNewReason("");
       router.refresh();
     } catch (err) {
-      toast.error("Couldn’t add the closure.", {
+      toast.error("Couldn't add the closure.", {
         description:
           err instanceof Error
             ? err.message
@@ -194,7 +194,7 @@ export function HoursManager({
         toast.success("Closure removed.");
         router.refresh();
       } catch (err) {
-        toast.error("Couldn’t remove the closure.", {
+        toast.error("Couldn't remove the closure.", {
           description:
             err instanceof Error
               ? err.message
@@ -270,7 +270,7 @@ export function HoursManager({
                     updateRow(row.dayOfWeek, { openTime: e.target.value })
                   }
                   disabled={!row.isActive}
-                  className="w-32"
+                  className="w-32 border-nude-dark/40 bg-base text-leather [color-scheme:light]"
                 />
                 <span className="text-leather-soft">to</span>
                 <Label
@@ -287,7 +287,7 @@ export function HoursManager({
                     updateRow(row.dayOfWeek, { closeTime: e.target.value })
                   }
                   disabled={!row.isActive}
-                  className="w-32"
+                  className="w-32 border-nude-dark/40 bg-base text-leather [color-scheme:light]"
                 />
               </div>
               <div className="flex items-center gap-2">
@@ -338,7 +338,7 @@ export function HoursManager({
                 type="date"
                 value={newDate}
                 onChange={(e) => setNewDate(e.target.value)}
-                className="w-44"
+                className="w-44 border-nude-dark/40 bg-base text-leather [color-scheme:light]"
               />
             </div>
             <div className="flex-1 space-y-1.5">
