@@ -147,7 +147,7 @@ export function ServicesManager({ services }: { services: ServiceRow[] }) {
       setDialogOpen(false);
       router.refresh();
     } catch (err) {
-      toast.error("Couldn’t save the service.", {
+      toast.error("Couldn't save the service.", {
         description:
           err instanceof Error ? err.message : "Please try again in a moment.",
       });
@@ -173,7 +173,7 @@ export function ServicesManager({ services }: { services: ServiceRow[] }) {
         toast.success(next ? "Service is now visible." : "Service hidden.");
         router.refresh();
       } catch (err) {
-        toast.error("Couldn’t change visibility.", {
+        toast.error("Couldn't change visibility.", {
           description:
             err instanceof Error
               ? err.message
@@ -184,7 +184,7 @@ export function ServicesManager({ services }: { services: ServiceRow[] }) {
   }
 
   async function remove(s: ServiceRow) {
-    if (!window.confirm(`Delete “${s.name}”? This can’t be undone.`)) return;
+    if (!window.confirm(`Delete "${s.name}"? This can't be undone.`)) return;
     startTransition(async () => {
       try {
         const res = await fetch(`/api/services/${s.slug}`, {
@@ -199,11 +199,9 @@ export function ServicesManager({ services }: { services: ServiceRow[] }) {
         toast.success("Service deleted.");
         router.refresh();
       } catch (err) {
-        toast.error("Couldn’t delete the service.", {
+        toast.error("Couldn't delete the service.", {
           description:
-            err instanceof Error
-              ? err.message
-              : "Please try again in a moment.",
+            err instanceof Error ? err.message : "Please try again in a moment.",
         });
       }
     });
@@ -214,7 +212,7 @@ export function ServicesManager({ services }: { services: ServiceRow[] }) {
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <p className="text-sm text-leather-soft">
           {services.length} service{services.length === 1 ? "" : "s"} on the
-          menu. Toggle “Active” to hide a service from the booking widget
+          menu. Toggle "Active" to hide a service from the booking widget
           without losing its history.
         </p>
         <Button
@@ -247,7 +245,7 @@ export function ServicesManager({ services }: { services: ServiceRow[] }) {
                     colSpan={6}
                     className="px-4 py-12 text-center text-sm text-leather-soft"
                   >
-                    No services yet. Click “Add service” to create your first
+                    No services yet. Click "Add service" to create your first
                     one.
                   </td>
                 </tr>
@@ -265,9 +263,6 @@ export function ServicesManager({ services }: { services: ServiceRow[] }) {
                         </span>
                         <span className="text-xs text-leather-soft">
                           {truncate(s.description)}
-                        </span>
-                        <span className="mt-0.5 font-mono text-[0.65rem] uppercase tracking-[0.12em] text-leather-soft/60">
-                          slug · {s.slug}
                         </span>
                       </div>
                     </td>
