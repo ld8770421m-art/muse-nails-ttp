@@ -16,108 +16,30 @@
  *        member has no overlapping booking. If no staff exist, fall back to
  *        the legacy behaviour (slot available if no overlapping booking).
  *  - Only future slots are returned (at least 2 hours lead time from now).
+ *
+ * Pure timezone helpers live in src/lib/adelaide.ts (client-safe) and are
+ * re-exported here so existing server-side imports keep working.
  */
 
 import { db } from "@/lib/db";
 import type { Booking, OperatingHours, Service } from "@prisma/client";
+import {
+  ADELAIDE_TZ,
+  adelaideDateToUtc,
+  adelaideDayOfWeek,
+  formatAdelaideDate,
+  formatAdelaideTime,
+  parseTimeToMinutes,
+} from "@/lib/adelaide";
 
-// Adelaide timezone constant — used for slot computation.
-// We avoid relying on the system tz database and instead use Intl with the
-// canonical IANA zone name.
-export const ADELAIDE_TZ = "Australia/Adelaide";
-
-/** Format a Date in Adelaide local time as HH:mm (24h). */
-export function formatAdelaideTime(date: Date): string {
-  return new Intl.DateTimeFormat("en-AU", {
-    timeZone: ADELAIDE_TZ,
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  }).format(date);
-}
-
-/** Format a Date in Adelaide local time as yyyy-MM-dd. */
-export function formatAdelaideDate(date: Date): string {
-  return new Intl.DateTimeFormat("en-AU", {
-    timeZone: ADELAIDE_TZ,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  })
-    .format(date)
-    .split("/")
-    .reverse()
-    .join("-");
-}
-
-/** Get the day-of-week (0=Sun..6=Sat) for a Date in Adelaide local time. */
-export function adelaideDayOfWeek(date: Date): number {
-  // Use Intl to get the weekday in Adelaide, then map to 0..6
-  const weekday = new Intl.DateTimeFormat("en-US", {
-    timeZone: ADELAIDE_TZ,
-    weekday: "short",
-  }).format(date);
-  const map: Record<string, number> = {
-    Sun: 0,
-    Mon: 1,
-    Tue: 2,
-    Wed: 3,
-    Thu: 4,
-    Fri: 5,
-    Sat: 6,
-  };
-  return map[weekday] ?? 0;
-}
-
-/** Parse "HH:mm" into total minutes since midnight. */
-function parseTimeToMinutes(time: string): number {
-  const [h, m] = time.split(":").map(Number);
-  return h * 60 + m;
-}
-
-/** Convert a yyyy-MM-dd date string + "HH:mm" Adelaide local time into a UTC Date. */
-function adelaideToUtc(dateStr: string, hhmm: string): Date {
-  // Adelaide is UTC+9:30 (or +10:30 during DST). We let the runtime resolve
-  // this by constructing the date as if it were Adelaide local, then reading
-  // its UTC equivalent.
-  const [y, mo, d] = dateStr.split("-").map(Number);
-  const [h, mi] = hhmm.split(":").map(Number);
-  // Construct in UTC with the nominal Adelaide offset, then correct using Intl.
-  // The cleanest cross-runtime way: use the formatToParts trick.
-  const target = new Date(Date.UTC(y, mo - 1, d, h, mi, 0, 0));
-  // Compute the actual offset for that wall-clock time in Adelaide.
-  const adelaideParts = new Intl.DateTimeFormat("en-US", {
-    timeZone: ADELAIDE_TZ,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hour12: false,
-  }).formatToParts(target);
-  const parts: Record<string, number> = {};
-  for (const p of adelaideParts) {
-    if (p.type !== "literal") {
-      const v = p.type === "hour" && p.value === "24" ? 0 : Number(p.value);
-      parts[p.type] = v;
-    }
-  }
-  const asAdelaide = Date.UTC(
-    parts.year,
-    parts.month - 1,
-    parts.day,
-    parts.hour,
-    parts.minute,
-    parts.second
-  );
-  // The offset is the difference between the "intended" UTC value and the
-  // actual Adelaide wall-clock interpretation. Subtract it from target.
-  const offsetMs = asAdelaide - target.getTime();
-  // We want: target (interpreted as Adelaide wall-clock) → UTC.
-  // UTC = Adelaide wall-clock − offset.
-  return new Date(target.getTime() - offsetMs);
-}
+export {
+  ADELAIDE_TZ,
+  adelaideDateToUtc,
+  adelaideDayOfWeek,
+  formatAdelaideDate,
+  formatAdelaideTime,
+  parseTimeToMinutes,
+} from "@/lib/adelaide";
 
 export type Slot = {
   /** ISO UTC string */
@@ -141,11 +63,15 @@ export type Slot = {
  *                  available"), a slot is available if at least one active
  *                  staff member is free — falling back to the legacy
  *                  "any overlapping booking blocks" rule when no staff exist.
+ * @param excludeBookingId Optional booking id to ignore when checking
+ *                  conflicts. Used when rescheduling an existing booking so
+ *                  its own current slot doesn't block its new time.
  */
 export async function getSlotsForDate(
   dateStr: string,
   service: Service,
-  staffId?: string | null
+  staffId?: string | null,
+  excludeBookingId?: string
 ): Promise<Slot[]> {
   // Fetch operating hours for that weekday.
   const dow = adelaideDayOfWeek(new Date(`${dateStr}T12:00:00Z`));
@@ -158,21 +84,22 @@ export async function getSlotsForDate(
   const closeMin = parseTimeToMinutes(hours.closeTime);
 
   // Check for closures (e.g. public holidays).
-  const dayStart = adelaideToUtc(dateStr, "00:00");
+  const dayStart = adelaideDateToUtc(dateStr, "00:00");
   const closure = await db.closure.findFirst({
     where: { date: dayStart },
   });
   if (closure) return [];
 
   // Fetch existing bookings for that day (status PENDING or CONFIRMED).
-  const dayBegin = adelaideToUtc(dateStr, hours.openTime);
-  const dayEnd = adelaideToUtc(dateStr, hours.closeTime);
+  // When rescheduling, the booking being moved is excluded so it doesn't
+  // conflict with itself.
   const existing: Booking[] = await db.booking.findMany({
     where: {
       AND: [
-        { startAt: { gte: dayBegin } },
-        { startAt: { lt: dayEnd } },
+        { startAt: { gte: adelaideDateToUtc(dateStr, hours.openTime) } },
+        { startAt: { lt: adelaideDateToUtc(dateStr, hours.closeTime) } },
         { status: { in: ["PENDING", "CONFIRMED"] } },
+        ...(excludeBookingId ? [{ id: { not: excludeBookingId } }] : []),
       ],
     },
   });
@@ -195,7 +122,7 @@ export async function getSlotsForDate(
       .toString()
       .padStart(2, "0");
     const mm = (t % 60).toString().padStart(2, "0");
-    const startUtc = adelaideToUtc(dateStr, `${hh}:${mm}`);
+    const startUtc = adelaideDateToUtc(dateStr, `${hh}:${mm}`);
     const endUtc = new Date(startUtc.getTime() + serviceDuration * 60 * 1000);
     const sStart = startUtc.getTime();
     const sEnd = endUtc.getTime();
@@ -253,12 +180,16 @@ export async function getSlotsForDate(
  * Validate that a chosen slot is bookable.
  * Throws if the slot is in the past, outside hours, on a closed day,
  * or overlaps an existing booking (taking the chosen staff into account).
+ *
+ * @param excludeBookingId Optional booking id to ignore when checking
+ *        conflicts (used when rescheduling that same booking).
  */
 export async function assertSlotBookable(
   startAt: Date,
   endAt: Date,
   service: Service,
-  staffId?: string | null
+  staffId?: string | null,
+  excludeBookingId?: string
 ): Promise<void> {
   const now = new Date();
   if (startAt.getTime() - now.getTime() < 2 * 60 * 60 * 1000) {
@@ -266,7 +197,7 @@ export async function assertSlotBookable(
   }
 
   const dateStr = formatAdelaideDate(startAt);
-  const slots = await getSlotsForDate(dateStr, service, staffId);
+  const slots = await getSlotsForDate(dateStr, service, staffId, excludeBookingId);
   const slot = slots.find(
     (s) => s.startAt === startAt.toISOString() && s.available
   );
