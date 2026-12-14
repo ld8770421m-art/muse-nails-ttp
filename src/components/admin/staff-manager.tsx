@@ -139,7 +139,7 @@ export function StaffManager({ staff }: { staff: StaffRow[] }) {
       setDialogOpen(false);
       router.refresh();
     } catch (err) {
-      toast.error("Couldn’t save the staff member.", {
+      toast.error("Couldn't save the staff member.", {
         description:
           err instanceof Error ? err.message : "Please try again in a moment.",
       });
@@ -167,7 +167,7 @@ export function StaffManager({ staff }: { staff: StaffRow[] }) {
         );
         router.refresh();
       } catch (err) {
-        toast.error("Couldn’t change visibility.", {
+        toast.error("Couldn't change visibility.", {
           description:
             err instanceof Error
               ? err.message
@@ -178,7 +178,7 @@ export function StaffManager({ staff }: { staff: StaffRow[] }) {
   }
 
   async function remove(s: StaffRow) {
-    if (!window.confirm(`Delete “${s.name}”? This can’t be undone.`)) return;
+    if (!window.confirm(`Delete "${s.name}"? This can't be undone.`)) return;
     startTransition(async () => {
       try {
         const res = await fetch(`/api/staff/${s.slug}`, { method: "DELETE" });
@@ -189,7 +189,7 @@ export function StaffManager({ staff }: { staff: StaffRow[] }) {
         toast.success("Staff member deleted.");
         router.refresh();
       } catch (err) {
-        toast.error("Couldn’t delete the staff member.", {
+        toast.error("Couldn't delete the staff member.", {
           description:
             err instanceof Error
               ? err.message
@@ -204,7 +204,7 @@ export function StaffManager({ staff }: { staff: StaffRow[] }) {
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <p className="text-sm text-leather-soft">
           {staff.length} staff member{staff.length === 1 ? "" : "s"} on the
-          team. Toggle “Active” to hide a technician from the booking widget.
+          team. Toggle "Active" to hide a technician from the booking widget.
         </p>
         <Button
           type="button"
@@ -235,7 +235,7 @@ export function StaffManager({ staff }: { staff: StaffRow[] }) {
                     colSpan={5}
                     className="px-4 py-12 text-center text-sm text-leather-soft"
                   >
-                    No staff members yet. Click “Add staff member” to create
+                    No staff members yet. Click "Add staff member" to create
                     your first one.
                   </td>
                 </tr>
@@ -257,9 +257,6 @@ export function StaffManager({ staff }: { staff: StaffRow[] }) {
                         </span>
                         <div>
                           <p className="font-medium text-leather">{s.name}</p>
-                          <p className="font-mono text-[0.65rem] uppercase tracking-[0.12em] text-leather-soft/60">
-                            slug · {s.slug}
-                          </p>
                         </div>
                       </div>
                     </td>
