@@ -178,12 +178,13 @@
 }
 
 /* ----------------------------------------------------------------
-   Native time/date inputs — force light colour scheme so the
-   browser-rendered picker text is always visible on light
-   backgrounds (the default dark-mode text can be invisible on
+   Native time/date/number inputs — force light colour scheme so the
+   browser-rendered picker text and spinners are always visible on
+   light backgrounds (the default dark-mode text can be invisible on
    our nude/cream cards).
 -----------------------------------------------------------------*/
 input[type="time"],
-input[type="date"] {
+input[type="date"],
+input[type="number"] {
   color-scheme: light;
 }
