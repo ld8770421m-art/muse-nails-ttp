@@ -153,7 +153,9 @@ export async function POST(request: Request) {
     include: { service: true, client: true, staff: true },
   });
 
-  // Fire emails (non-blocking — failures are logged, not surfaced to the client).
+  // Fire emails — MUST be awaited so the serverless function stays alive
+  // until the SMTP sends complete. Using `void` (fire-and-forget) causes
+  // Vercel to kill the process before the emails are sent.
   const adelaideDate = formatAdelaideDate(startAt);
   const adelaideTime = formatAdelaideTime(startAt);
   const emailData = {
@@ -171,8 +173,8 @@ export async function POST(request: Request) {
     confirmUrl: `${baseUrl}/admin/bookings/${booking.id}?confirm=${confirmToken}`,
     cancelUrl: `${baseUrl}/admin/bookings/${booking.id}?cancel=${cancelToken}`,
   };
-  void sendOwnerAlert(emailData);
-  void sendClientConfirmation(emailData);
+  await sendOwnerAlert(emailData);
+  await sendClientConfirmation(emailData);
 
   return NextResponse.json({
     ok: true,
