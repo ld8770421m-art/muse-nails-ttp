@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { signOut } from "next-auth/react";
-import { LogOut, ExternalLink } from "lucide-react";
+import { LogOut, ExternalLink, KeyRound } from "lucide-react";
 import { LeafSeal } from "@/components/site/leaf-motif";
 import { cn } from "@/lib/utils";
 
@@ -80,6 +80,17 @@ export function AdminTopBar({ authenticated }: { authenticated: boolean }) {
             <ExternalLink className="h-3.5 w-3.5" />
             <span className="hidden sm:inline">View site</span>
           </Link>
+          {authenticated && (
+            <Link
+              href="/admin/password"
+              title="Change password"
+              aria-label="Change password"
+              className="inline-flex items-center gap-1.5 rounded-full border border-nude/20 px-3 py-1.5 text-xs font-medium text-nude/80 transition-colors hover:border-nude/40 hover:text-nude"
+            >
+              <KeyRound className="h-3.5 w-3.5" />
+              <span className="hidden lg:inline">Password</span>
+            </Link>
+          )}
           {authenticated && (
             <button
               type="button"
