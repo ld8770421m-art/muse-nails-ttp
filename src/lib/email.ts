@@ -24,9 +24,19 @@ function getTransport() {
   const pass = process.env.GMAIL_APP_PASSWORD;
   if (!user || !pass) return null;
 
+  // Use explicit host/port/security instead of `service: "gmail"`.
+  // Vercel serverless functions can't reliably connect to Gmail's SMTP
+  // on port 465 (implicit SSL) — the TLS handshake times out.
+  // Port 587 with STARTTLS works reliably on Vercel.
   return nodemailer.createTransport({
-    service: "gmail",
+    host: "smtp.gmail.com",
+    port: 587,
+    secure: false, // true for port 465 (SSL), false for port 587 (STARTTLS)
+    requireTLS: true,
     auth: { user, pass },
+    connectionTimeout: 10000, // 10s — fail fast on Vercel
+    greetingTimeout: 10000,
+    socketTimeout: 10000,
   });
 }
 
