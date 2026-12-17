@@ -171,7 +171,9 @@ export async function POST(request: Request) {
     adelaideTime,
     clientMessage: data.message,
     confirmUrl: `${baseUrl}/admin/bookings/${booking.id}?confirm=${confirmToken}`,
-    cancelUrl: `${baseUrl}/admin/bookings/${booking.id}?cancel=${cancelToken}`,
+    // Public self-cancellation link — the token itself authorises the
+    // cancellation, so no login is required.
+    cancelUrl: `${baseUrl}/cancel/${cancelToken}`,
   };
   await sendOwnerAlert(emailData);
   await sendClientConfirmation(emailData);
