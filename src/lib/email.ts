@@ -6,6 +6,10 @@
  *  1. Salon owner alert → musenailsttp@gmail.com
  *  2. Client confirmation → the email they entered
  *
+ * On cancellation:
+ *  1. Owner alert → musenailsttp@gmail.com
+ *  2. Client confirmation of cancellation
+ *
  * If email credentials aren't configured (e.g. during local dev or preview),
  * the functions silently no-op and log the would-be content. This keeps the
  * booking flow working even when SMTP isn't set up — important for the
@@ -142,7 +146,12 @@ export async function sendClientConfirmation(d: BookingEmailData): Promise<void>
     ``,
     `Your booking is currently pending confirmation. We'll reply within 24 hours to confirm your appointment.`,
     ``,
-    `Need to change or cancel? Just reply to this email or write to ${SALON_EMAIL}.`,
+    d.cancelUrl
+      ? `Need to cancel? Use this private link: ${d.cancelUrl}`
+      : `Need to change or cancel? Just reply to this email or write to ${SALON_EMAIL}.`,
+    d.cancelUrl
+      ? `(Want a different time instead? Reply to this email and we'll find one that suits.)`
+      : ``,
     ``,
     `See you soon,`,
     `The Muse Nails TTP team`,
@@ -159,5 +168,87 @@ export async function sendClientConfirmation(d: BookingEmailData): Promise<void>
     console.log("[email] Client confirmation sent.");
   } catch (err) {
     console.error("[email] Client confirmation failed:", err);
+  }
+}
+
+/**
+ * Notify the owner that a client cancelled their own booking.
+ */
+export async function sendOwnerCancellation(d: BookingEmailData): Promise<void> {
+  const transport = getTransport();
+  if (!transport) {
+    console.log(
+      "[email] GMAIL_USER/GMAIL_APP_PASSWORD not set — skipping owner cancellation alert.",
+      { to: SALON_EMAIL, subject: `Booking cancelled — ${d.clientName}` }
+    );
+    return;
+  }
+
+  const body = [
+    `A booking was cancelled by the client at ${new Date().toISOString()}`,
+    ``,
+    `Client: ${d.clientName}`,
+    `Email: ${d.clientEmail}`,
+    ``,
+    `Service: ${d.serviceName}`,
+    `With: ${d.staffName ?? "Any available technician"}`,
+    `When: ${d.adelaideDate} at ${d.adelaideTime} (Adelaide)`,
+    ``,
+    `The slot is now free for rebooking.`,
+    ``,
+    `— Muse Nails TTP website`,
+  ].join("\n");
+
+  try {
+    await transport.sendMail({
+      from: `"${SALON_NAME}" <${SALON_EMAIL}>`,
+      to: SALON_EMAIL,
+      subject: `Booking cancelled — ${d.clientName} · ${d.adelaideDate} ${d.adelaideTime}`,
+      text: body,
+    });
+    console.log("[email] Owner cancellation alert sent.");
+  } catch (err) {
+    console.error("[email] Owner cancellation alert failed:", err);
+  }
+}
+
+/**
+ * Confirm to the client that their booking has been cancelled.
+ */
+export async function sendClientCancellation(d: BookingEmailData): Promise<void> {
+  const transport = getTransport();
+  if (!transport) {
+    console.log(
+      "[email] GMAIL_USER/GMAIL_APP_PASSWORD not set — skipping client cancellation confirmation.",
+      { to: d.clientEmail }
+    );
+    return;
+  }
+
+  const body = [
+    `Hi ${d.clientName},`,
+    ``,
+    `This confirms your booking has been cancelled:`,
+    ``,
+    `Service: ${d.serviceName}`,
+    `When:    ${d.adelaideDate} at ${d.adelaideTime} (Adelaide)`,
+    ``,
+    `If you'd like to book another time, visit musenailsttp.com or reply to this email — we'd love to see you again.`,
+    ``,
+    `Warm regards,`,
+    `The Muse Nails TTP team`,
+  ].join("\n");
+
+  try {
+    await transport.sendMail({
+      from: `"${SALON_NAME}" <${SALON_EMAIL}>`,
+      to: d.clientEmail,
+      subject: `Booking cancelled — ${d.adelaideDate} at ${d.adelaideTime}`,
+      text: body,
+      replyTo: SALON_EMAIL,
+    });
+    console.log("[email] Client cancellation confirmation sent.");
+  } catch (err) {
+    console.error("[email] Client cancellation confirmation failed:", err);
   }
 }
